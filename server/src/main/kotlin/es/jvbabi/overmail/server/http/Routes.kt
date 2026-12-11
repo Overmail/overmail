@@ -48,6 +48,7 @@ import es.jvbabi.overmail.server.http.users.me.inboxes.item.importEmail
 import es.jvbabi.overmail.server.http.users.me.inboxes.item.streamInboxFoldersForInbox
 import es.jvbabi.overmail.server.http.users.me.inboxes.item.testInboxLogin
 import es.jvbabi.overmail.server.http.users.me.inboxes.item.updateInbox
+import es.jvbabi.overmail.server.http.users.me.inboxes.item.setInboxColor
 import es.jvbabi.overmail.server.http.users.me.inboxes.item.setInboxName
 import es.jvbabi.overmail.server.http.users.me.inboxes.item.setInboxPaused
 import es.jvbabi.overmail.server.http.users.me.inboxes.create.folders.streamInboxFolders
@@ -519,6 +520,10 @@ internal fun Application.configureRouting() {
 
                             route("/name") {
                                 setInboxName()
+                            }
+
+                            route("/color") {
+                                setInboxColor()
                             }
 
                             // POST .../import?type=eml -- a mail from its source, into this inbox.

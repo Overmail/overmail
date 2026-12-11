@@ -59,7 +59,7 @@ fun Route.getInbox() {
             val inbox = call.database().query {
                 val account = ImapAccounts
                     .join(OAuthGrants, JoinType.LEFT, ImapAccounts.id, OAuthGrants.imapAccount)
-                    .select(ImapAccounts.name, ImapAccounts.host, ImapAccounts.port, ImapAccounts.username, ImapAccounts.isPaused, OAuthGrants.provider, OAuthGrants.requiresReauthentication)
+                    .select(ImapAccounts.name, ImapAccounts.host, ImapAccounts.port, ImapAccounts.username, ImapAccounts.isPaused, ImapAccounts.color, OAuthGrants.provider, OAuthGrants.requiresReauthentication)
                     .where { (ImapAccounts.id eq inboxId) and (ImapAccounts.user eq userId) }
                     .firstOrNull() ?: return@query null
 
@@ -82,6 +82,7 @@ fun Route.getInbox() {
                     port = account[ImapAccounts.port],
                     username = account[ImapAccounts.username],
                     isPaused = account[ImapAccounts.isPaused],
+                    color = account[ImapAccounts.color]?.let(::inboxColorHex),
                     oauthProvider = account.getOrNull(OAuthGrants.provider),
                     requiresReauthentication = account.getOrNull(OAuthGrants.requiresReauthentication) ?: false,
                     folders = folders,
@@ -208,6 +209,8 @@ internal data class InboxDetailResponse(
     @SerialName("port") val port: Int,
     @SerialName("username") val username: String,
     @SerialName("is_paused") val isPaused: Boolean,
+    @JsonSchema.Description("`#rrggbb` in lower case; null for one without a colour")
+    @SerialName("color") val color: String? = null,
     @JsonSchema.Description("The provider it was signed in to at, `google` or `microsoft`; null for one that logs in with a password. Its host, port and username cannot be changed")
     @SerialName("oauth_provider") val oauthProvider: String? = null,
     @JsonSchema.Description("Whether the provider refused its sign-in; it is not imported until the user signs in there again")

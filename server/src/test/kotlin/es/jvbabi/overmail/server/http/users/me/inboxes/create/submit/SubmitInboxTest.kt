@@ -283,7 +283,7 @@ class SubmitInboxTest {
         // exactly this. Snake case, the `type` discriminator and seconds-since-the-epoch are the
         // contract; if either side drifts, one of the two tests goes red.
         val fromTheWebClient = """
-            {"imap":{"host":"127.0.0.1","port":$deadPort,"username":"julius","password":"secret"},
+            {"color":"#3b82f6","imap":{"host":"127.0.0.1","port":$deadPort,"username":"julius","password":"secret"},
              "folder_settings":[
                {"folder_name":"INBOX","imap_push":true,"ai_import":{"type":"only_new_messages"}},
                {"folder_name":"Archiv/Newsletter","imap_push":false,"ai_import":{"type":"newest_messages","count":250}},
@@ -307,6 +307,7 @@ class SubmitInboxTest {
         }
 
         assertEquals(4, stored.size)
+        assertEquals(0x3B82F6, database.query { ImapAccount.findById(Uuid.parse(id))!!.color })
         assertEquals(true to ImapAccountFolderSync.AiImportSettings.OnlyNewMessages, stored.getValue("INBOX"))
         assertEquals(false to ImapAccountFolderSync.AiImportSettings.AllMessages, stored.getValue("Spam"))
         assertEquals(

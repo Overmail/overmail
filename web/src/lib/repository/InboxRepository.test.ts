@@ -13,6 +13,7 @@ test("reads the mailboxes and their folders", async () => {
             {
                 id: "acc-1",
                 name: "Work",
+                color: "#22c55e",
                 host: "imap.example.com",
                 port: 993,
                 username: "julius@example.com",
@@ -29,6 +30,7 @@ test("reads the mailboxes and their folders", async () => {
         {
             id: "acc-1",
             name: "Work",
+            color: "#22c55e",
             host: "imap.example.com",
             port: 993,
             username: "julius@example.com",
@@ -50,6 +52,7 @@ test("a mailbox without folders or mail is still a mailbox", async () => {
     expect(inbox.emailCount).toBe(0);
     // A mailbox the server says nothing about is running, not paused.
     expect(inbox.isPaused).toBe(false);
+    expect(inbox.color).toBeNull();
 });
 
 test("deleting answers with how many mails went with the mailbox", async () => {

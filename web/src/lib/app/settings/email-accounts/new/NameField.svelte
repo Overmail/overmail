@@ -37,5 +37,4 @@
             placeholder={viewModel.username.trim() || $_("settings.emailAccounts.name.placeholder")}
             bind:value={viewModel.name}
     />
-    <Field.Description>{$_("settings.emailAccounts.name.hint")}</Field.Description>
 </Field.Field>

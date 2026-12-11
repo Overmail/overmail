@@ -11,6 +11,8 @@ export type Inbox = {
     id: string;
     /** What the user calls it, or null for one nobody named -- see [inboxLabel]. */
     name: string | null;
+    /** What it is marked with, `#rrggbb` in lower case, or null for one without a colour. */
+    color: string | null;
     host: string;
     port: number;
     /** The imap login, which for most providers is the address itself. */
@@ -61,6 +63,8 @@ export type InboxDetail = {
     id: string;
     /** See [Inbox.name]. */
     name: string | null;
+    /** See [Inbox.color]. */
+    color: string | null;
     host: string;
     port: number;
     username: string;
@@ -91,6 +95,7 @@ export class InboxRepository {
         return (body.inboxes as any[]).map((inbox) => ({
             id: inbox.id as string,
             name: (inbox.name ?? null) as string | null,
+            color: (inbox.color ?? null) as string | null,
             host: inbox.host as string,
             port: inbox.port as number,
             username: inbox.username as string,
@@ -115,6 +120,7 @@ export class InboxRepository {
         return {
             id: body.id as string,
             name: (body.name ?? null) as string | null,
+            color: (body.color ?? null) as string | null,
             host: body.host as string,
             port: body.port as number,
             username: body.username as string,
@@ -134,13 +140,14 @@ export class InboxRepository {
      *
      * [folders] is the complete set the screen is showing, not a change to it: anything left out
      * is a folder the user took out. An empty password keeps the stored one, and a null [name]
-     * leaves the mailbox without one.
+     * or [color] leaves the mailbox without one.
      */
     async update(
         id: string,
         imap: InboxConnection,
         folders: SubmitInboxFolder[],
         name: string | null,
+        color: string | null,
         signal?: AbortSignal,
     ): Promise<SubmitInboxResult> {
         const response = await fetch(`${ENDPOINT}/${encodeURIComponent(id)}`, {
@@ -149,6 +156,7 @@ export class InboxRepository {
             headers: {"content-type": "application/json"},
             body: JSON.stringify({
                 name,
+                color,
                 imap,
                 folder_settings: folders.map((folder) => ({
                     folder_name: folder.folderName,
@@ -183,6 +191,24 @@ export class InboxRepository {
 
         const body = await response.json();
         return (body.name ?? null) as string | null;
+    }
+
+    /**
+     * Changes the colour of a mailbox and answers it as it is stored, `#rrggbb` in lower case, or
+     * null for one left without a colour. Its own request for the same reason as [rename].
+     */
+    async setColor(id: string, color: string | null, signal?: AbortSignal): Promise<string | null> {
+        const response = await fetch(`${ENDPOINT}/${encodeURIComponent(id)}/color`, {
+            method: "PUT",
+            credentials: "include",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({color}),
+            signal,
+        });
+        if (!response.ok) throw new Error(`Could not change the colour of the inbox: ${response.status}`);
+
+        const body = await response.json();
+        return (body.color ?? null) as string | null;
     }
 
     /**

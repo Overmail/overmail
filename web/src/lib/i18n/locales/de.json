@@ -377,8 +377,22 @@
     "emailAccounts": {
       "name": {
         "label": "Name",
-        "placeholder": "z. B. Arbeit",
-        "hint": "Optional. Ohne Namen wird das Postfach mit seinem Benutzernamen angezeigt."
+        "placeholder": "z. B. Arbeit"
+      },
+      "color": {
+        "label": "Farbe",
+        "none": "Keine Farbe",
+        "custom": "Eigene Farbe",
+        "presets": {
+          "red": "Rot",
+          "orange": "Orange",
+          "yellow": "Gelb",
+          "green": "Grün",
+          "teal": "Türkis",
+          "blue": "Blau",
+          "violet": "Violett",
+          "pink": "Pink"
+        }
       },
       "title": "E-Mail-Konten",
       "add": "Neues Postfach hinzufügen",

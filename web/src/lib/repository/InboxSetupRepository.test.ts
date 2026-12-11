@@ -127,6 +127,7 @@ test("the submit body is exactly what the server's route reads", async () => {
             {folderName: "Spam", imapPush: false, aiImport: {type: "all_messages"}},
         ],
         "Work",
+        "#3b82f6",
     );
 
     expect(result).toEqual({type: "created", id: "acc-1"});
@@ -134,6 +135,7 @@ test("the submit body is exactly what the server's route reads", async () => {
     // other end of it with this same payload.
     expect(JSON.parse(sent!)).toEqual({
         name: "Work",
+        color: "#3b82f6",
         imap: {host: "imap.example.com", port: 993, username: "julius", password: "secret"},
         folder_settings: [
             {folder_name: "INBOX", imap_push: true, ai_import: {type: "only_new_messages"}},

@@ -22,7 +22,12 @@ import type {
  */
 export type InboxEditing = {
     inboxId: string;
-    save: (imap: InboxConnection, folders: SubmitInboxFolder[], name: string | null) => Promise<SubmitInboxResult>;
+    save: (
+        imap: InboxConnection,
+        folders: SubmitInboxFolder[],
+        name: string | null,
+        color: string | null,
+    ) => Promise<SubmitInboxResult>;
 };
 
 /**
@@ -146,6 +151,9 @@ export class NewEmailAccountViewModel {
      */
     name = $state("");
 
+    /** What the mailbox is marked with, `#rrggbb`, or null for none. Optional like the name. */
+    color: string | null = $state(null);
+
     host = $state("");
     port = $state(DEFAULT_IMAP_PORT);
     imapServerTest: ImapServerTest = $state({type: "idle"});
@@ -223,6 +231,7 @@ export class NewEmailAccountViewModel {
     prefill(detail: InboxDetail) {
         this.#storedSettings = new Map(detail.folders.map((folder) => [folder.folderName, folder]));
         this.name = detail.name ?? "";
+        this.color = detail.color;
         this.host = detail.host;
         this.port = detail.port;
         this.username = detail.username;
@@ -441,11 +450,12 @@ export class NewEmailAccountViewModel {
             };
             const folders = this.keptFolders.map(toSubmitFolder);
             const name = this.name.trim() || null;
+            const color = this.color;
             const result = this.editing
-                ? await this.editing.save(imap, folders, name)
+                ? await this.editing.save(imap, folders, name, color)
                 : this.oauthOnboarding
-                  ? await this.inboxSetup.submitOAuthInbox(this.oauthOnboarding.id, folders, name, running.signal)
-                  : await this.inboxSetup.submitInbox(imap, folders, name, running.signal);
+                  ? await this.inboxSetup.submitOAuthInbox(this.oauthOnboarding.id, folders, name, color, running.signal)
+                  : await this.inboxSetup.submitInbox(imap, folders, name, color, running.signal);
             if (running.signal.aborted) return false;
 
             if (result.type === "conflict") {
@@ -468,6 +478,7 @@ export class NewEmailAccountViewModel {
         this.dispose();
         this.step = "server";
         this.name = "";
+        this.color = null;
         this.host = "";
         this.port = DEFAULT_IMAP_PORT;
         this.imapServerTest = {type: "idle"};

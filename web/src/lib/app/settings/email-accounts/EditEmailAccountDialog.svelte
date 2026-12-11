@@ -7,6 +7,7 @@
     import CredentialsStep from "$lib/app/settings/email-accounts/new/CredentialsStep.svelte";
     import FolderStep from "$lib/app/settings/email-accounts/new/FolderStep.svelte";
     import NameField from "$lib/app/settings/email-accounts/new/NameField.svelte";
+    import ColorField from "$lib/app/settings/email-accounts/new/ColorField.svelte";
     import {NewEmailAccountViewModel} from "$lib/app/settings/email-accounts/new/NewEmailAccountViewModel.svelte.ts";
     import {useRepositories} from "$lib/repository/repositories";
     import {OAUTH_PROVIDER_LOOKS} from "$lib/app/settings/email-accounts/new/oauthProviderLooks";
@@ -49,7 +50,7 @@
 
         const form = new NewEmailAccountViewModel(inboxSetup, {
             inboxId: target.id,
-            save: (imap, folders, name) => inboxRepository.update(target.id, imap, folders, name),
+            save: (imap, folders, name, color) => inboxRepository.update(target.id, imap, folders, name, color),
         });
         viewModel = form;
         loading = {type: "loading"};
@@ -182,12 +183,20 @@
                 {/if}
 
                 <!-- No folders to show while the provider refuses the sign-in: nothing could read them.
-                     Nor the name: it is saved with the folders, and there is no saving without them. -->
+                     Nor the name and colour: they are saved with the folders, and there is no saving without them. -->
                 {#if !viewModel.requiresReauthentication}
-                    <section class="flex flex-col gap-2">
-                        <h3 class="text-sm font-medium">{$_("settings.emailAccounts.name.label")}</h3>
-                        <NameField viewModel={viewModel} labelled={false} />
-                    </section>
+                    <!-- Side by side from a small desktop on: neither needs the full width. -->
+                    <div class="flex flex-col gap-6 md:flex-row md:items-start">
+                        <section class="flex flex-1 flex-col gap-2 md:max-w-sm">
+                            <h3 class="text-sm font-medium">{$_("settings.emailAccounts.name.label")}</h3>
+                            <NameField viewModel={viewModel} labelled={false} />
+                        </section>
+
+                        <section class="flex flex-col gap-2">
+                            <h3 class="text-sm font-medium">{$_("settings.emailAccounts.color.label")}</h3>
+                            <ColorField viewModel={viewModel} labelled={false} />
+                        </section>
+                    </div>
 
                     <section class="flex flex-col gap-2">
                         <h3 class="text-sm font-medium">{$_("settings.emailAccounts.edit.folders")}</h3>

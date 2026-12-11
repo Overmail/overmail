@@ -7,6 +7,7 @@
     import CredentialsStep from "./CredentialsStep.svelte";
     import FolderStep from "./FolderStep.svelte";
     import NameField from "./NameField.svelte";
+    import ColorField from "./ColorField.svelte";
     import AnimatedHeight from "./AnimatedHeight.svelte";
     import {useRepositories} from "$lib/repository/repositories";
     import {_} from "svelte-i18n";
@@ -138,7 +139,11 @@
                     <!-- With the folders, because that is the one step every way in arrives at:
                          a sign-in at a provider skips the two before it. -->
                     <div class="flex flex-col gap-4">
-                        <NameField {viewModel} />
+                        <!-- Side by side from a small desktop on: neither needs the full width. -->
+                        <div class="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
+                            <NameField {viewModel} />
+                            <ColorField {viewModel} />
+                        </div>
                         <FolderStep {viewModel} />
                     </div>
                 {/if}

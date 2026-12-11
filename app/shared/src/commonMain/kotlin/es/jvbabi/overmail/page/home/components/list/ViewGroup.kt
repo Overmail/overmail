@@ -61,7 +61,7 @@ fun ViewGroupComponent(
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.outline)
         )
-        group.items.forEach { item ->
+        group.items.forEachIndexed { index, item ->
             when (item) {
                 is ViewResult.Group -> ViewGroupComponent(
                     group = item,
@@ -76,6 +76,7 @@ fun ViewGroupComponent(
                     preview = preview,
                     onOpen = onOpenEmail?.let { { it(item.email.id) } },
                     isShared = item.email.id == sharedEmailId,
+                    accountBar = accountBarOf(item.email, group.items.getOrNull(index - 1), group.items.getOrNull(index + 1)),
                 )
             }
         }

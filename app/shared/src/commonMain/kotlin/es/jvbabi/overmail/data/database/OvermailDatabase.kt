@@ -32,12 +32,14 @@ import es.jvbabi.overmail.data.database.entity.DbParticipant
         DbEmailRecipients::class,
         DbEmailAttachment::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 2, to = 3),
         // imap_accounts.name, null until the next fetch fills it in.
         AutoMigration(from = 3, to = 4),
+        // imap_accounts.color, null until the next fetch fills it in.
+        AutoMigration(from = 4, to = 5),
     ]
 )
 @TypeConverters(

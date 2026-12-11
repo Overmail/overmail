@@ -4,6 +4,7 @@ import androidx.room.Embedded
 import androidx.room.Relation
 import es.jvbabi.overmail.data.database.entity.DbImapAccount
 import es.jvbabi.overmail.data.database.entity.DbOvermailAccount
+import es.jvbabi.overmail.data.repository.parseHexColor
 import es.jvbabi.overmail.domain.model.ImapAccount
 
 data class EmbeddedImapAccount(
@@ -22,6 +23,7 @@ data class EmbeddedImapAccount(
         username = imapAccount.username,
         isPaused = imapAccount.isPaused,
         emailCount = imapAccount.emailCount,
+        color = imapAccount.color?.let(::parseHexColor),
         overmailAccount = account.toModel(),
     )
 }

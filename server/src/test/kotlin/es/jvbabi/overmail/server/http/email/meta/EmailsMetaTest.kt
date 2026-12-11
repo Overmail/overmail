@@ -56,6 +56,7 @@ class EmailsMetaTest {
         assertEquals(own.map { it.toString() }.toSet(), emails.map { it.getValue("id").jsonPrimitive.content }.toSet())
         emails.forEach { email ->
             assertEquals(account.toString(), email.getValue("imap_account_id").jsonPrimitive.content)
+            assertEquals("#3b82f6", email.getValue("imap_account_color").jsonPrimitive.content)
             assertEquals("unarchive", email.getValue("archive_state").jsonPrimitive.content)
         }
     }
@@ -106,6 +107,7 @@ class EmailsMetaTest {
                 port = 993
                 username = "owner"
                 password = "secret"
+                color = 0x3B82F6
             }
             val sender = EmailUser.new {
                 user = signedIn

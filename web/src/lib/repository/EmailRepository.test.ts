@@ -44,6 +44,8 @@ class FakeSocket implements SocketLike {
 function wireMail(id: string, subject = "Invoice 42") {
     return {
         id,
+        imap_account_id: "acc-1",
+        imap_account_color: "#3b82f6",
         subject,
         sent: 1_700_000_000,
         is_read: false,
@@ -110,6 +112,7 @@ test("a subscription asks the socket and fills the entry", async () => {
     latest().deliver([wireMail("m-1")]);
     const mail = repo.peek("m-1").value as EmailMeta;
     expect(mail.subject).toBe("Invoice 42");
+    expect(mail.account).toEqual({id: "acc-1", color: "#3b82f6"});
     expect(mail.isRead).toBe(false);
     expect(mail.to).toEqual([
         {id: "s-2", name: null, address: "me@example.com", avatarUrl: null, avatarPadding: null},
@@ -235,6 +238,7 @@ test("merge takes what another feed already knows", () => {
     repo.merge([
         {
             id: "m-9",
+            account: {id: "acc-1", color: null},
             subject: "From a listing",
             sent: 1,
             isRead: true,

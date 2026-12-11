@@ -31,6 +31,7 @@
     import {MailSelection, setMailSelection} from "./mailSelection";
     import {EMAIL_PARAM, FROM_MAIL_LIST, FROM_PARAM, emailPath, emailSlug, parseEmailId} from "./emailPath";
     import MailGhostCell from "./table/MailGhostCell.svelte";
+    import {accountBar} from "./accountBar";
     import MailGroupHeader from "./table/MailGroupHeader.svelte";
     import RenameInput from "$lib/app/views/RenameInput.svelte";
     import MailDetailPanel, {PANEL_COVER} from "./detail_panel/MailDetailPanel.svelte";
@@ -408,7 +409,7 @@
             .filter((item) => item.index < visibleRowCount)
             .map((item) => {
                 const entry = list.layout.rowAt(item.index);
-                if (entry?.kind === "header") return {item, entry, row: undefined};
+                if (entry?.kind === "header") return {item, entry, row: undefined, bar: null};
 
                 const id = entry === undefined ? undefined : list.idAt(entry);
                 const mail = id === undefined ? null : mails.peek(id).value;
@@ -416,9 +417,21 @@
                     item,
                     entry,
                     row: id !== undefined && mail !== null ? {id, mail} : undefined,
+                    bar: mail === null
+                        ? null
+                        : accountBar(mail.account, accountAtRow(item.index - 1), accountAtRow(item.index + 1)),
                 };
             })
     );
+
+    /** The mailbox of the mail in row [index], or undefined for a header or a mail not here yet. */
+    function accountAtRow(index: number): string | undefined {
+        const entry = list.layout.rowAt(index);
+        if (entry?.kind !== "mail") return undefined;
+
+        const id = list.idAt(entry);
+        return id === undefined ? undefined : mails.peek(id).value?.account.id;
+    }
 
     /**
      * The rows the table has data for. Only those: a mail the list has not fetched yet is a gap
@@ -691,7 +704,7 @@
                      to be a new block rather than the old one updated. Updated, the header
                      component lives on for a beat with nothing behind it and reads a stretch that
                      is no longer there. -->
-                {#each visible as {item, entry, row} (row?.id ?? `${entry?.kind ?? "gap"}-${item.index}`)}
+                {#each visible as {item, entry, row, bar} (row?.id ?? `${entry?.kind ?? "gap"}-${item.index}`)}
                     {@const modelRow = row === undefined ? undefined : rowsById.get(row.id)}
                     {#if entry?.kind === "header"}
                         <!-- The stretch this and the rows below it belong to. One cell across the
@@ -738,11 +751,25 @@
                                  row that steps in steps in where its avatar is. -->
                             {#each modelRow.getAllCells() as cell, column (cell.id)}
                                 <Table.Cell
-                                        class="h-10 overflow-hidden py-0"
+                                        class={cn("h-10 overflow-hidden py-0", column === 0 && bar && "relative")}
                                         style={column === 0 && entry?.kind === "mail"
                                             ? mailIndent(entry.path.length)
                                             : undefined}
                                 >
+                                    <!-- The mailbox it came in through, at the very edge of the row:
+                                         a run of one mailbox is one bar, rounded where it starts
+                                         and where it ends (see accountBar). -->
+                                    {#if column === 0 && bar}
+                                        <span
+                                                aria-hidden="true"
+                                                class={cn(
+                                                    "pointer-events-none absolute inset-y-0 left-0 w-1",
+                                                    !bar.joinsAbove && "rounded-tr-full",
+                                                    !bar.joinsBelow && "rounded-br-full"
+                                                )}
+                                                style:background-color={bar.color}
+                                        ></span>
+                                    {/if}
                                     <FlexRender {cell}/>
                                 </Table.Cell>
                             {/each}

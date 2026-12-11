@@ -18,8 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.phosphor.icons.PhIcons
@@ -130,6 +130,6 @@ private fun RecipientLine(label: StringResource, people: List<Participant>, ownA
 /** The day and the time, the year only when it is another one. */
 @Composable
 private fun sentAtFull(email: Email): String {
-    val languageTag = Locale.current.toLanguageTag()
+    val languageTag = LocalLocale.current.toLanguageTag()
     return remember(email.sentAt, languageTag) { formatDateTime(email.sentAt, "dMMMyjjmm", languageTag) }
 }

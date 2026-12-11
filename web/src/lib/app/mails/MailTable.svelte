@@ -763,9 +763,12 @@
                                         <span
                                                 aria-hidden="true"
                                                 class={cn(
-                                                    "pointer-events-none absolute inset-y-0 left-0 w-1",
-                                                    !bar.joinsAbove && "rounded-tr-full",
-                                                    !bar.joinsBelow && "rounded-br-full"
+                                                    "pointer-events-none absolute left-0 w-1",
+                                                    // Where a run ends it stops short of the row's
+                                                    // edge, so two mailboxes next to each other
+                                                    // read as two bars with air between them.
+                                                    bar.joinsAbove ? "top-0" : "top-0.5 rounded-tr-full",
+                                                    bar.joinsBelow ? "bottom-0" : "bottom-0.5 rounded-br-full"
                                                 )}
                                                 style:background-color={bar.color}
                                         ></span>

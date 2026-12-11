@@ -42,6 +42,9 @@
 
     /** What the row says: the name, or the login of an account nobody named. */
     const label = $derived(inboxLabel(account));
+
+    /** The colour the account is marked with; one without keeps the row's own. */
+    const iconColor = $derived(account.color ?? "currentColor");
 </script>
 
 <!-- pr-8 leaves the room the trailing slot overlays. -->
@@ -51,7 +54,7 @@
     <SidebarMenuButton {isActive} class="pr-8">
         {#snippet child({props})}
             <div {...props}>
-                <UserCircleIcon/>
+                <UserCircleIcon color={iconColor}/>
                 <!-- Opens on the login where there is no name yet: that is what stands in the
                      row, and leaving it as it is names nothing. -->
                 <RenameInput
@@ -81,7 +84,7 @@
                         onRenameStart();
                     }}
             >
-                <UserCircleIcon/>
+                <UserCircleIcon color={iconColor}/>
                 <span>{label}</span>
             </a>
         {/snippet}

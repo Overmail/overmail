@@ -377,8 +377,22 @@
     "emailAccounts": {
       "name": {
         "label": "Name",
-        "placeholder": "e.g. Work",
-        "hint": "Optional. Without a name the mailbox is shown by its username."
+        "placeholder": "e.g. Work"
+      },
+      "color": {
+        "label": "Colour",
+        "none": "No colour",
+        "custom": "Custom colour",
+        "presets": {
+          "red": "Red",
+          "orange": "Orange",
+          "yellow": "Yellow",
+          "green": "Green",
+          "teal": "Teal",
+          "blue": "Blue",
+          "violet": "Violet",
+          "pink": "Pink"
+        }
       },
       "title": "Email accounts",
       "add": "Add a new inbox",
@@ -510,7 +524,6 @@
         "oauthDescription": "Everything is checked as you change it.",
         "server": "Mail server",
         "credentials": "Sign-in",
-        "signedIn": "Signed in at {provider} as {address}. Sign-in and server come from there; only the folders can be changed.",
         "folders": "Folders",
         "passwordPlaceholder": "Unchanged",
         "save": "Save",

@@ -14,7 +14,11 @@ kotlin {
     }
 
     android {
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         namespace = "es.jvbabi.overmail.common"
 
         minSdk = libs.versions.android.minSdk.get().toInt()
@@ -24,7 +28,12 @@ kotlin {
         }
     }
 
-    jvm()
+    // Pinned, or the bytecode follows whatever JDK runs Gradle and :server (JDK 26) cannot load it.
+    jvm {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
+        }
+    }
 
     // No framework of its own: :app:shared bundles this into ComposeApp.
     iosArm64()

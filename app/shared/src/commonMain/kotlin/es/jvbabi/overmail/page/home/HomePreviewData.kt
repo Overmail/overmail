@@ -53,6 +53,7 @@ private val PREVIEW_IMAP_ACCOUNTS = listOf("preview@example.com", "preview.work@
             isPaused = false,
             emailCount = 0,
             overmailAccount = PREVIEW_ACCOUNT,
+            color = listOf(Color(0xFF3B82F6), Color(0xFFF97316))[index],
         )
     }
 

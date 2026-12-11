@@ -58,7 +58,10 @@ fun LabelModal(
     onRemove: (Uuid) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Expanded, SheetValue.Hidden)
+    )
 
     LaunchedEffect(visible) {
         if (visible) state.show() else state.hide()

@@ -21,6 +21,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,6 +101,34 @@ fun ListMailPreviewCard(
     )
 }
 
+/** How wide the bar at the side of a row is, see [AccountBar]. */
+private val ACCOUNT_BAR_WIDTH = 4.dp
+
+/** How far a bar stops short of the row's edge where its run ends, so two mailboxes read as two. */
+private val ACCOUNT_BAR_GAP = 2.dp
+
+/** Draws [bar] at the very left of the row, square where it joins a row of the same mailbox. */
+private fun Modifier.accountBar(bar: AccountBar): Modifier = drawBehind {
+    val width = ACCOUNT_BAR_WIDTH.toPx()
+    val gap = ACCOUNT_BAR_GAP.toPx()
+    val radius = CornerRadius(width, width)
+    drawPath(
+        path = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = if (bar.joinsAbove) 0f else gap,
+                    right = width,
+                    bottom = size.height - if (bar.joinsBelow) 0f else gap,
+                    topRightCornerRadius = if (bar.joinsAbove) CornerRadius.Zero else radius,
+                    bottomRightCornerRadius = if (bar.joinsBelow) CornerRadius.Zero else radius,
+                )
+            )
+        },
+        color = bar.color,
+    )
+}
+
 /** How a row is cut, and what the mail's page shrinks back into. */
 private val ROW_SHAPE = RoundedCornerShape(16.dp)
 
@@ -112,14 +144,17 @@ fun ViewItem(
     preview: ListMailPreview? = null,
     onOpen: (() -> Unit)? = null,
     isShared: Boolean = false,
+    /** The bar at its side in the colour of its mailbox; none without, see [accountBarOf]. */
+    accountBar: AccountBar? = null,
 ) {
-    if (preview == null) return ViewItemRow(item, onOpen = onOpen, isShared = isShared)
+    if (preview == null) return ViewItemRow(item, onOpen = onOpen, isShared = isShared, accountBar = accountBar)
 
     var bounds by remember { mutableStateOf(Rect.Zero) }
     ViewItemRow(
         item = item,
         onOpen = onOpen,
         isShared = isShared,
+        accountBar = accountBar,
         modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
         // Inside the click, so the release of a long press is not a click as well.
         gesture = Modifier.liftOnLongPress(preview.lift, preview, onPress = { preview.prepare(item.email, bounds) }),
@@ -133,15 +168,20 @@ private fun ViewItemRow(
     gesture: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
     isShared: Boolean = false,
+    accountBar: AccountBar? = null,
 ) {
     Row(
         modifier = modifier
             .then(if (isShared) Modifier.mailRow(item.email.id) else Modifier)
             .fillMaxWidth()
+            // Before the clip: the bar runs the full height of the row, which the row's rounded
+            // corners would otherwise cut off at both ends.
+            .then(if (accountBar != null) Modifier.accountBar(accountBar) else Modifier)
             .clip(ROW_SHAPE)
             .clickable(enabled = onOpen != null) { onOpen?.invoke() }
             .then(gesture)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            // Room on the left for the bar and some air between it and the avatar.
+            .padding(start = ACCOUNT_BAR_WIDTH + 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ParticipantAvatar(
@@ -224,7 +264,12 @@ private fun ViewItemPreview() {
     AppTheme(dynamicColor = false) {
         Surface {
             Column {
-                PREVIEW_ITEMS.forEach { ViewItem(item = it) }
+                PREVIEW_ITEMS.forEachIndexed { index, item ->
+                    ViewItem(
+                        item = item,
+                        accountBar = accountBarOf(item.email, PREVIEW_ITEMS.getOrNull(index - 1), PREVIEW_ITEMS.getOrNull(index + 1)),
+                    )
+                }
             }
         }
     }

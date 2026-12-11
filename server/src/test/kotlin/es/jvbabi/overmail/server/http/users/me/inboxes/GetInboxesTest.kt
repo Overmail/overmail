@@ -56,6 +56,7 @@ class GetInboxesTest {
                 port = 993
                 username = "julius@example.com"
                 password = "secret"
+                color = 0x00AA55
             }
             // Inserted out of order, to show the answer is sorted rather than lucky.
             listOf("Sent", "Archiv/Newsletter", "INBOX").forEach { name ->
@@ -80,6 +81,7 @@ class GetInboxesTest {
         assertEquals("imap.example.com", inbox["host"]!!.jsonPrimitive.content)
         assertEquals(993, inbox["port"]!!.jsonPrimitive.content.toInt())
         assertEquals("julius@example.com", inbox["username"]!!.jsonPrimitive.content)
+        assertEquals("#00aa55", inbox["color"]!!.jsonPrimitive.content)
         assertEquals(
             listOf("Archiv/Newsletter", "INBOX", "Sent"),
             inbox["folders"]!!.jsonArray.map { it.jsonPrimitive.content },

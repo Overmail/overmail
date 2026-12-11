@@ -39,9 +39,18 @@ export type EmailParticipant = {
     avatarPadding: number | null;
 };
 
+/** The mailbox a mail came in through, as much of it as a row draws. */
+export type EmailAccount = {
+    id: string;
+    /** What the mailbox is marked with, `#rrggbb`, or null for one without a colour. */
+    color: string | null;
+};
+
 /** Everything a screen shows of a mail without opening it. The body is fetched separately. */
 export type EmailMeta = {
     id: string;
+    /** The mailbox it was imported through. */
+    account: EmailAccount;
     subject: string | null;
     /** Unix seconds. */
     sent: number;
@@ -91,6 +100,8 @@ type WireParticipant = {
 
 type WireEmail = {
     id: string;
+    imap_account_id: string;
+    imap_account_color?: string | null;
     subject: string | null;
     sent: number;
     is_read: boolean;
@@ -520,6 +531,7 @@ function parseParticipant(participant: WireParticipant): EmailParticipant {
 function parse(mail: WireEmail): EmailMeta {
     return {
         id: mail.id,
+        account: {id: mail.imap_account_id, color: mail.imap_account_color ?? null},
         subject: mail.subject,
         sent: mail.sent,
         isRead: mail.is_read,

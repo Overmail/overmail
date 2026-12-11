@@ -57,6 +57,7 @@ class ImapAccountsRepositoryImpl(
                 username = inbox.username,
                 isPaused = inbox.isPaused,
                 emailCount = inbox.emailCount,
+                color = inbox.color,
                 overmailAccountId = overmailAccount.id,
             )
         }
@@ -75,5 +76,7 @@ private data class ApiInboxesResponse(@SerialName("inboxes") val inboxes: List<I
         @SerialName("username") val username: String,
         @SerialName("is_paused") val isPaused: Boolean,
         @SerialName("email_count") val emailCount: Long,
+        /** `#rrggbb`; null for an inbox without a colour. */
+        @SerialName("color") val color: String? = null,
     )
 }

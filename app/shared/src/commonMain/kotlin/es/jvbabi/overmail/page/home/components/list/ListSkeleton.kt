@@ -104,7 +104,8 @@ fun ListSkeletonRow(
         SkeletonRow.Mail -> Row(
             modifier = pulsing
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                // The same inset as a mail row, which leaves room for its account bar.
+                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Bone(width = 36.dp, height = 36.dp, corner = 8.dp)

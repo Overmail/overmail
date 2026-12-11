@@ -22,7 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewWrapper
@@ -57,7 +57,10 @@ actual fun UpdateAvailableOverlay() {
 
     // Nothing is held back here: swiping the sheet down and pressing back both mean "not now", which
     // is exactly what the button next to "Install" says.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Expanded, SheetValue.Hidden)
+    )
 
     // Dismissing takes two steps. The sheet animates itself out first, and only once it is gone does
     // the overlay leave the composition — leaving any earlier cuts the animation off, staying any
@@ -416,7 +419,7 @@ fun UpdateAvailableOverlayContent(
  */
 @Composable
 private fun percentage(fraction: Float): String {
-    val languageTag = Locale.current.toLanguageTag()
+    val languageTag = LocalLocale.current.toLanguageTag()
     val format = remember(languageTag) {
         NumberFormat.getPercentInstance(JavaLocale.forLanguageTag(languageTag))
     }

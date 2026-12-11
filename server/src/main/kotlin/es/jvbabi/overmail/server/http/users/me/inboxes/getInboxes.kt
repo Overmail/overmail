@@ -6,6 +6,7 @@ import es.jvbabi.overmail.server.database.models.ImapAccounts
 import es.jvbabi.overmail.server.database.models.OAuthGrants
 import es.jvbabi.overmail.server.http.api.database
 import es.jvbabi.overmail.server.http.api.requireAuthenticatedUserId
+import es.jvbabi.overmail.server.http.users.me.inboxes.item.inboxColorHex
 import io.ktor.openapi.JsonSchema
 import io.ktor.server.auth.authenticate
 import io.ktor.server.response.respond
@@ -52,6 +53,7 @@ fun Route.getInboxes() {
                         ImapAccounts.port,
                         ImapAccounts.username,
                         ImapAccounts.isPaused,
+                        ImapAccounts.color,
                     )
                     .where { ImapAccounts.user eq userId }
                     .orderBy(ImapAccounts.username to SortOrder.ASC)
@@ -63,6 +65,7 @@ fun Route.getInboxes() {
                             port = row[ImapAccounts.port],
                             username = row[ImapAccounts.username],
                             isPaused = row[ImapAccounts.isPaused],
+                            color = row[ImapAccounts.color]?.let(::inboxColorHex),
                             folders = emptyList(),
                             emailCount = 0L,
                             oauthProvider = null,
@@ -125,6 +128,8 @@ private data class InboxesResponse(
         @SerialName("username") val username: String,
         @JsonSchema.Description("Whether its importer is switched off; nothing imported is affected by that")
         @SerialName("is_paused") val isPaused: Boolean,
+        @JsonSchema.Description("`#rrggbb` in lower case; null for one without a colour")
+        @SerialName("color") val color: String?,
         @JsonSchema.Description("The synced folders by name, alphabetically")
         @SerialName("folders") val folders: List<String>,
         @JsonSchema.Description("How many mails were imported through it, which deleting it deletes")

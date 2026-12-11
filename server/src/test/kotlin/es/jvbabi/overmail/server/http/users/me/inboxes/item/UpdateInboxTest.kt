@@ -204,6 +204,58 @@ class UpdateInboxTest {
     }
 
     @Test
+    fun `colouring changes the colour and nothing else, and the detail reads it back`() = testApplication {
+        val user = setUpUser()
+        installRoute()
+        val account = setUpAccount(user)
+
+        suspend fun colour(body: String) = client.put("/api/users/me/inboxes/$account/color") {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+        val coloured = colour("""{"color":"#1A2b3C"}""")
+        assertEquals(HttpStatusCode.OK, coloured.status)
+        assertEquals("#1a2b3c", Json.parseToJsonElement(coloured.bodyAsText()).jsonObject["color"]!!.jsonPrimitive.content)
+        database.query {
+            val row = ImapAccount.findById(account)!!
+            assertEquals(0x1A2B3C, row.color)
+            assertEquals("imap.example.com", row.host)
+            assertEquals(2L, row.folderSyncs.count())
+        }
+
+        val detail = Json.parseToJsonElement(client.get("/api/users/me/inboxes/$account").bodyAsText()).jsonObject
+        assertEquals("#1a2b3c", detail["color"]!!.jsonPrimitive.content)
+
+        for (bad in listOf("red", "#12345", "#1234567", "#-12345", "#gg0000")) {
+            assertEquals(HttpStatusCode.BadRequest, colour("""{"color":"$bad"}""").status, bad)
+        }
+        assertEquals(0x1A2B3C, database.query { ImapAccount.findById(account)!!.color })
+
+        // Null is the colour being taken away again.
+        assertEquals(HttpStatusCode.OK, colour("""{"color":null}""").status)
+        assertEquals(null, database.query { ImapAccount.findById(account)!!.color })
+        val cleared = Json.parseToJsonElement(client.get("/api/users/me/inboxes/$account").bodyAsText()).jsonObject
+        assertEquals(JsonNull, cleared["color"])
+    }
+
+    @Test
+    fun `somebody else's mailbox cannot be coloured, and is a miss`() = testApplication {
+        val user = setUpUser()
+        installRoute()
+        val account = setUpAccount(user)
+        setUpUser()
+
+        val response = client.put("/api/users/me/inboxes/$account/color") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"color":"#ff0000"}""")
+        }
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertEquals(null, database.query { ImapAccount.findById(account)!!.color })
+    }
+
+    @Test
     fun `a password that was typed replaces the stored one`() = testApplication {
         val user = setUpUser()
         installRoute()
@@ -472,6 +524,7 @@ class UpdateInboxTest {
                     getInbox()
                     updateInbox()
                     route("/name") { setInboxName() }
+                    route("/color") { setInboxColor() }
                 }
             }
         }

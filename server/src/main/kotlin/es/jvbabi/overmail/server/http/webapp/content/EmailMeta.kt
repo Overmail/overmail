@@ -15,6 +15,7 @@ import es.jvbabi.overmail.server.database.models.Labels
 import es.jvbabi.overmail.server.database.models.User
 import es.jvbabi.overmail.server.http.avatar.avatarPadding
 import es.jvbabi.overmail.server.http.avatar.avatarUrlOrNull
+import es.jvbabi.overmail.server.http.users.me.inboxes.item.inboxColorHex
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import io.ktor.openapi.JsonSchema
@@ -40,6 +41,8 @@ data class EmailMeta(
     @SerialName("id") val id: Uuid,
     /** The mailbox it was imported through. */
     @SerialName("imap_account_id") val imapAccountId: Uuid,
+    /** The colour that mailbox is marked with, `#rrggbb`; null for one without. */
+    @SerialName("imap_account_color") val imapAccountColor: String? = null,
     @SerialName("subject") val subject: String?,
     /** Unix seconds. */
     @SerialName("sent") val sent: Long,
@@ -189,6 +192,7 @@ fun loadEmailMeta(userId: User.Id, ids: Collection<Uuid>): List<EmailMeta> {
         .select(
             Emails.id,
             Emails.imapAccount,
+            ImapAccounts.color,
             Emails.subject,
             Emails.senderName,
             Emails.sent,
@@ -221,6 +225,7 @@ fun loadEmailMeta(userId: User.Id, ids: Collection<Uuid>): List<EmailMeta> {
             EmailMeta(
                 id = id,
                 imapAccountId = row[Emails.imapAccount].value,
+                imapAccountColor = row[ImapAccounts.color]?.let(::inboxColorHex),
                 subject = row[Emails.subject],
                 sent = row[Emails.sent].epochSeconds,
                 isRead = row[Emails.isRead],

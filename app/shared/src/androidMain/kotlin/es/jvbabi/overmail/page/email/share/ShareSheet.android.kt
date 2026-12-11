@@ -3,183 +3,53 @@
 package es.jvbabi.overmail.page.email.share
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Button as FilledButton
-import com.phosphor.icons.regular.Copy
-import overmail.app.shared.generated.resources.share_list_copy_short
-import overmail.app.shared.generated.resources.share_section_access
-import overmail.app.shared.generated.resources.share_section_content
-import overmail.app.shared.generated.resources.share_section_expiry
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.phosphor.icons.PhIcons
-import com.phosphor.icons.regular.ArrowLeft
-import com.phosphor.icons.regular.CalendarBlank
-import com.phosphor.icons.regular.Check
-import com.phosphor.icons.regular.DotsThreeVertical
-import com.phosphor.icons.regular.Eye
-import com.phosphor.icons.regular.EyeSlash
-import com.phosphor.icons.regular.LinkSimple
-import com.phosphor.icons.regular.LockSimple
-import com.phosphor.icons.regular.Paperclip
-import com.phosphor.icons.regular.PencilSimple
-import com.phosphor.icons.regular.Plus
-import com.phosphor.icons.regular.ShareNetwork
-import com.phosphor.icons.regular.Tag
-import com.phosphor.icons.regular.Trash
-import com.phosphor.icons.regular.WarningCircle
+import com.phosphor.icons.regular.*
 import es.jvbabi.overmail.domain.model.Share
 import es.jvbabi.overmail.formatDateTime
 import es.jvbabi.overmail.shareUrl
-import es.jvbabi.overmail.ui.components.Button
-import es.jvbabi.overmail.ui.components.ButtonState
-import es.jvbabi.overmail.ui.components.Checkbox
+import kotlinx.coroutines.flow.drop
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import overmail.app.shared.generated.resources.Res
-import overmail.app.shared.generated.resources.share_delete_confirm
-import overmail.app.shared.generated.resources.share_delete_deleting
-import overmail.app.shared.generated.resources.share_delete_description
-import overmail.app.shared.generated.resources.share_delete_failed
-import overmail.app.shared.generated.resources.share_delete_title
-import overmail.app.shared.generated.resources.share_back
-import overmail.app.shared.generated.resources.share_link
-import overmail.app.shared.generated.resources.share_new
-import overmail.app.shared.generated.resources.share_new_failed
-import overmail.app.shared.generated.resources.share_edit_description
-import overmail.app.shared.generated.resources.share_edit_title
-import overmail.app.shared.generated.resources.share_form_attachments
-import overmail.app.shared.generated.resources.share_form_cancel
-import overmail.app.shared.generated.resources.share_form_expires_on
-import overmail.app.shared.generated.resources.share_form_expiry
-import overmail.app.shared.generated.resources.share_form_expiry_1d
-import overmail.app.shared.generated.resources.share_form_expiry_30d
-import overmail.app.shared.generated.resources.share_form_expiry_7d
-import overmail.app.shared.generated.resources.share_form_expiry_custom
-import overmail.app.shared.generated.resources.share_form_expiry_missing
-import overmail.app.shared.generated.resources.share_form_expiry_never
-import overmail.app.shared.generated.resources.share_form_expiry_past
-import overmail.app.shared.generated.resources.share_form_failed
-import overmail.app.shared.generated.resources.share_form_labels
-import overmail.app.shared.generated.resources.share_form_metadata
-import overmail.app.shared.generated.resources.share_form_name
-import overmail.app.shared.generated.resources.share_form_name_hint
-import overmail.app.shared.generated.resources.share_form_name_placeholder
-import overmail.app.shared.generated.resources.share_form_ok
-import overmail.app.shared.generated.resources.share_form_password
-import overmail.app.shared.generated.resources.share_form_password_hide
-import overmail.app.shared.generated.resources.share_form_password_hint
-import overmail.app.shared.generated.resources.share_form_password_keep_hint
-import overmail.app.shared.generated.resources.share_form_password_show
-import overmail.app.shared.generated.resources.share_form_password_too_short
-import overmail.app.shared.generated.resources.share_form_remove_password
-import overmail.app.shared.generated.resources.share_form_save
-import overmail.app.shared.generated.resources.share_form_saving
-import overmail.app.shared.generated.resources.share_list_attachments
-import overmail.app.shared.generated.resources.share_list_copied
-import overmail.app.shared.generated.resources.share_list_copy
-import overmail.app.shared.generated.resources.share_list_delete
-import overmail.app.shared.generated.resources.share_list_edit
-import overmail.app.shared.generated.resources.share_list_empty
-import overmail.app.shared.generated.resources.share_list_expired
-import overmail.app.shared.generated.resources.share_list_expires_at
-import overmail.app.shared.generated.resources.share_list_failed
-import overmail.app.shared.generated.resources.share_list_labels
-import overmail.app.shared.generated.resources.share_list_loading
-import overmail.app.shared.generated.resources.share_list_no_expiry
-import overmail.app.shared.generated.resources.share_list_password
-import overmail.app.shared.generated.resources.share_list_retry
-import overmail.app.shared.generated.resources.share_list_share
-import overmail.app.shared.generated.resources.share_list_title
-import overmail.app.shared.generated.resources.share_list_unnamed
-import overmail.app.shared.generated.resources.share_title
+import overmail.app.shared.generated.resources.*
 import kotlin.time.Clock
 import kotlin.time.Instant
+import androidx.compose.material3.Button as FilledButton
 
 /**
  * The share sheet on Android: a Material bottom sheet over the mail's page with the links the
@@ -188,7 +58,10 @@ import kotlin.time.Instant
  */
 @Composable
 internal actual fun PlatformShareSheet(viewModel: ShareViewModel, visible: Boolean, onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
 
     LaunchedEffect(visible) {
         if (visible) sheetState.show() else sheetState.hide()
@@ -453,7 +326,7 @@ private fun SettingsPage(form: ShareForm, state: ShareState, url: String, onEven
 /** What a link without a name is called: the day it was made, which tells it from the others. */
 @Composable
 private fun unnamed(share: Share): String {
-    val languageTag = Locale.current.toLanguageTag()
+    val languageTag = LocalLocale.current.toLanguageTag()
     return stringResource(Res.string.share_list_unnamed, formatDateTime(share.sharedAt, "dMMM", languageTag))
 }
 
@@ -477,18 +350,25 @@ private fun ShareFormFields(
 
     SectionLabel(stringResource(Res.string.share_section_access))
     var showPassword by rememberSaveable { mutableStateOf(false) }
-    OutlinedTextField(
-        value = form.password,
-        onValueChange = { onEvent(ShareEvent.SetPassword(it)) },
+    // Only typing changes the password, so the field owns its text and reports it; another share
+    // starts from its own (empty) form.
+    val passwordState = remember(form.editing?.id) { TextFieldState(form.password) }
+    val currentOnEvent by rememberUpdatedState(onEvent)
+    LaunchedEffect(passwordState) {
+        snapshotFlow { passwordState.text.toString() }
+            .drop(1)
+            .collect { currentOnEvent(ShareEvent.SetPassword(it)) }
+    }
+    OutlinedSecureTextField(
+        state = passwordState,
         label = { Text(stringResource(Res.string.share_form_password)) },
         // An empty field means something else on a link that has a password already.
         supportingText = {
             Text(stringResource(if (form.replacingPassword) Res.string.share_form_password_keep_hint else Res.string.share_form_password_hint))
         },
-        singleLine = true,
-        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        textObfuscationMode = if (showPassword) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onEvent(ShareEvent.Save) }),
+        onKeyboardAction = { onEvent(ShareEvent.Save) },
         trailingIcon = {
             IconButton(onClick = { showPassword = !showPassword }) {
                 Icon(
@@ -570,7 +450,7 @@ private fun ExpiryField(form: ShareForm, onEvent: (ShareEvent) -> Unit) {
 
     AnimatedVisibility(visible = form.expiry == ShareExpiry.Custom, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         var picking by remember { mutableStateOf(false) }
-        val languageTag = Locale.current.toLanguageTag()
+        val languageTag = LocalLocale.current.toLanguageTag()
         val day = form.expiresOn
 
         Box(Modifier.padding(top = 8.dp)) {
@@ -665,7 +545,7 @@ private fun SwitchRow(text: String, checked: Boolean, onCheckedChange: (Boolean)
 /** Saving, what went wrong with the last save, or why the form cannot be saved -- in that order. */
 @Composable
 private fun FormStatus(form: ShareForm) {
-    val (text, isError) = when {
+    val [text, isError] = when {
         form.saveState == ShareSaveState.Failed -> stringResource(Res.string.share_form_failed) to true
         form.problem == ShareFormProblem.PasswordTooShort -> stringResource(Res.string.share_form_password_too_short, SHARE_MIN_PASSWORD_LENGTH) to true
         form.problem == ShareFormProblem.ExpiryMissing -> stringResource(Res.string.share_form_expiry_missing) to true
@@ -688,7 +568,7 @@ private fun ShareRow(
     copied: Boolean,
     onEvent: (ShareEvent) -> Unit,
 ) {
-    val languageTag = Locale.current.toLanguageTag()
+    val languageTag = LocalLocale.current.toLanguageTag()
     val validUntil = share.validUntil
     val expired = validUntil != null && validUntil <= now
     Row(

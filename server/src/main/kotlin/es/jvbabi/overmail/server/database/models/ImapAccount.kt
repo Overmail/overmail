@@ -31,6 +31,12 @@ object ImapAccounts : UuidTable("imap_accounts") {
      */
     val isPaused = bool("is_paused").default(false)
 
+    /**
+     * The colour the user marks this inbox with, as RGB (`0xRRGGBB`, no alpha). Null for one
+     * without, which a client draws in its own default -- nothing here picks one.
+     */
+    val color = integer("color").nullable()
+
     const val NAME_MAX_LENGTH = 255
 }
 
@@ -44,6 +50,7 @@ class ImapAccount(id: EntityID<Uuid>) : UuidEntity(id) {
     var username by ImapAccounts.username
     var password by ImapAccounts.password
     var isPaused by ImapAccounts.isPaused
+    var color by ImapAccounts.color
 
     val folderSyncs by ImapAccountFolderSync referrersOn ImapAccountFolderSyncs.imapAccount
 }

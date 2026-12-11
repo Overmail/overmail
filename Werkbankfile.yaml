@@ -36,3 +36,4 @@ dependencies:
     18:
       databases:
         - overmail
+  jaeger: true

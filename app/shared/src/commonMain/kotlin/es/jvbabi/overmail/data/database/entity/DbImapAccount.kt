@@ -34,5 +34,7 @@ data class DbImapAccount(
     /** Whether the importer for it is switched off. */
     @ColumnInfo(name = "is_paused") val isPaused: Boolean,
     @ColumnInfo(name = "email_count") val emailCount: Long,
+    /** What it is marked with, `#rrggbb`; null for one without, and until the next fetch after the column was added. */
+    @ColumnInfo(name = "color") val color: String?,
     @ColumnInfo(name = "overmail_account_id") val overmailAccountId: Uuid,
 )

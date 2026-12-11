@@ -208,6 +208,11 @@ private fun ListContent(
                                 preview = listPreview,
                                 onOpen = { openEmail(result.email.id) },
                                 isShared = result.email.id == sharedEmail,
+                                accountBar = accountBarOf(
+                                    result.email,
+                                    content.results.getOrNull(index - 1),
+                                    content.results.getOrNull(index + 1),
+                                ),
                             )
                         }
                         is ViewResult.Group -> ViewGroupComponent(

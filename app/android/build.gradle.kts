@@ -76,10 +76,15 @@ android {
         println("Warning: signing configuration not found in local.properties, release builds will not be signed.")
     }
 
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+        }
+    }
+
     defaultConfig {
         applicationId = "es.jvbabi.overmail"
         minSdk = libs.versions.android.minSdk.get().toInt()
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
 
         // Defined in the root build script, shared with BuildKonfig.CURRENT_VERSION in :app:shared.

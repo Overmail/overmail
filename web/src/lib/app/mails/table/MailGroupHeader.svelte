@@ -176,7 +176,7 @@
             "flex h-4 flex-row items-center gap-2.5 border-b pb-4 mb-1",
             pinned ? "mt-0" : node.level === 0 ? "mt-10" : "mt-4"
         )}
-        style={`padding-left: ${0.75 + node.level * 0.75}rem`}
+        style={`padding-left: ${1 + node.level * 0.75}rem`}
 >
     {#if selection !== null}
         <!-- The square the mails below keep their avatars in, so the stretch's box stands at the

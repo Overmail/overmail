@@ -53,7 +53,11 @@ kotlin {
     }
 
     android {
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         namespace = "es.jvbabi.overmail.shared.compose"
 
         minSdk = libs.versions.android.minSdk.get().toInt()

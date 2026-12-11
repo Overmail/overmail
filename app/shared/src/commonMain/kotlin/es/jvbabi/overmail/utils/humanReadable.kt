@@ -2,7 +2,7 @@ package es.jvbabi.overmail.utils
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.platform.LocalLocale
 import nl.jacobras.humanreadable.HumanReadable
 
 /**
@@ -18,6 +18,6 @@ import nl.jacobras.humanreadable.HumanReadable
  */
 @Composable
 fun SyncHumanReadableLocale() {
-    val languageTag = Locale.current.toLanguageTag()
+    val languageTag = LocalLocale.current.toLanguageTag()
     remember(languageTag) { HumanReadable.config.languageTag = languageTag }
 }

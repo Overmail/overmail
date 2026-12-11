@@ -1,5 +1,6 @@
 package es.jvbabi.overmail.domain.model
 
+import androidx.compose.ui.graphics.Color
 import kotlin.uuid.Uuid
 
 /** A mailbox the account imports mail from; what the accounts filter is on. */
@@ -15,6 +16,8 @@ data class ImapAccount(
     val isPaused: Boolean,
     val emailCount: Long,
     val overmailAccount: OvermailAccount,
+    /** What the user marks it with; null for one without. */
+    val color: Color? = null,
 ) {
     /** What it is called on screen: its name, and its login where it has none. */
     val displayName: String get() = name ?: username

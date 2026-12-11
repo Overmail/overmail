@@ -70,12 +70,18 @@
      *
      * One step per level, the same step the headers take: a row ends up exactly under the header
      * it belongs to -- its avatar in the column that header's own box stands in. An ungrouped
-     * listing takes no step at all, because there is no header to line up with.
+     * listing sits where the first level does: the cell's own padding is that step.
+     *
+     * Every row, with a bar or without, also leaves room for the account bar at its edge (see
+     * accountBar), so the rows of a mailbox without a colour do not stand out of line.
      */
     const INDENT_STEP_REM = 0.75;
 
+    /** How wide the account bar at the edge of a row is; `w-1`. */
+    const ACCOUNT_BAR_REM = 0.25;
+
     const mailIndent = (depth: number) =>
-        depth === 0 ? undefined : `padding-left: ${depth * INDENT_STEP_REM}rem`;
+        `padding-left: ${ACCOUNT_BAR_REM + Math.max(depth, 1) * INDENT_STEP_REM}rem`;
 
     /** Where the bar above the rows comes to rest: the app header's height, its own `top-12`. */
     const BAR_TOP = 48;

@@ -135,14 +135,11 @@
                     <section class="flex flex-col gap-2">
                         <h3 class="text-sm font-medium">{$_("settings.emailAccounts.edit.credentials")}</h3>
                         <div class="text-muted-foreground flex flex-row items-start gap-2 text-sm">
+                            <!-- The logo says where; the address is all there is to add. -->
                             {#if looks}
-                                <img src={looks.logo} class="mt-0.5 size-4 shrink-0" alt="" />
+                                <img src={looks.logo} class="mt-0.5 size-4 shrink-0" alt={looks.name} />
                             {/if}
-                            <span>
-                                {$_("settings.emailAccounts.edit.signedIn", {
-                                    values: {provider: looks?.name ?? viewModel.signedInWith, address: viewModel.username},
-                                })}
-                            </span>
+                            <span>{viewModel.username}</span>
                         </div>
                         {#if viewModel.requiresReauthentication}
                             <div class="text-destructive flex flex-row items-start gap-2 text-sm">

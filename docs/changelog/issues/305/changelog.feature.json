@@ -1,0 +1,10 @@
+{
+  "title": "Colours for your inboxes",
+  "description": "Give each inbox a colour in its settings on the web, and every mail in the list carries a bar in that colour, so you can tell at a glance which inbox it came in through.",
+  "localized": {
+    "de": {
+      "title": "Farben für deine Postfächer",
+      "description": "Gib jedem Postfach in seinen Einstellungen im Web eine Farbe. Jede Mail in der Liste trägt dann einen Balken in dieser Farbe, damit du auf einen Blick siehst, über welches Postfach sie kam."
+    }
+  }
+}

@@ -73,8 +73,9 @@ class ProvidedResolver(client: HttpClient) : AvatarResolver(client) {
             "apple.com" to "https://svgl.app/library/apple.svg",
             "email.apple.com" to "https://svgl.app/library/apple.svg",
             "insideapple.apple.com" to "https://svgl.app/library/apple.svg",
+            "appleid@id.apple.com" to "https://svgl.app/library/apple.svg",
             "sa.noreply@samsung-mail.com" to "https://v3.account.samsung.com/favicon.ico",
-            "noreply@t3.codes" to "https://raw.githubusercontent.com/pingdotgg/t3code/refs/heads/main/apps/marketing/public/icon.png",
+            "noreply@t3.codes" to "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/t3-code.png",
             "figma.com" to "https://svgl.app/library/figma.svg",
             "tools@youngfounders.network" to "https://tools@youngfounders.network/yfn-logo.svg",
             "traderepublic.com" to "https://companieslogo.com/img/orig/traderepublic-4820badb.svg?t=1720244494&download=true",
@@ -115,6 +116,14 @@ class ProvidedResolver(client: HttpClient) : AvatarResolver(client) {
             "pinterest.com" to "https://svgl.app/library/pinterest.svg",
             "order.email.ikea.com" to "https://images.seeklogo.com/logo-png/40/1/ikea-logo-png_seeklogo-406786.png",
             "zap-hosting.com" to "https://zap-hosting.com/brand/toolkit/zapx-mark-flat.svg",
+            "bestellbestaetigung@amazon.de" to "https://upload.wikimedia.org/wikipedia/commons/4/4a/Amazon_icon.svg",
+            "gitlab@gitlab.jvbabi.es" to "https://svgl.app/library/gitlab.svg",
+            "dockhand@jvbabi.es" to "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/dockhand.png",
+            "noreply@myfritz.net" to "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/fritz.png",
+            "do-not-reply@trello.com" to "https://svgl.app/library/trello.svg",
+            "info@services.teamviewer.com" to "https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/teamviewer.png",
+            "noreply-moodle@hpi.de" to "https://images.icon-icons.com/2415/PNG/512/moodle_original_logo_icon_146420.png",
+            "email@update.backmarket.com" to "https://external-content.duckduckgo.com/iu/?u=https%3A%2F%2Fcdn.brandfetch.io%2Fbackmarket.com%2Ffallback%2Flettermark%2Ftheme%2Fdark%2Fh%2F256%2Fw%2F256%2Ficon%3Fc%3D1bfwsmEH20zzEfSNTed&f=1&nofb=1&ipt=48e9380586e5794cb99b3b58ce4b382b20394e0e675a82db6b4e8d4e5de65e1d&ipo=images",
         )
 
         /** @return the logo for [address], or null when no key covers it. */

@@ -270,7 +270,7 @@
             <div class="flex flex-col gap-2">
                 <HomeGreeting/>
                 {#if home.mailboxCount !== null}
-                    <h2 class="text-muted-foreground">
+                    <h2 class="font-sans text-muted-foreground">
                         {$_("home.mailbox.count", {values: {count: home.mailboxCount}})}
                     </h2>
                 {:else}

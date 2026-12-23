@@ -82,7 +82,7 @@
     </div>
 
     <div class="flex flex-col text-accent-foreground items-start">
-        <h3 class="text-sm">{attachment.name}</h3>
+        <h3 class="font-sans text-sm">{attachment.name}</h3>
         <p class="text-xs text-muted-foreground tabular-nums">
             {isDownloading ? $_('mails.attachments.progress', {values: {size, percent}}) : size}
         </p>

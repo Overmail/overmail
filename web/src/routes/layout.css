@@ -5,7 +5,6 @@
 @import "@fontsource-variable/oxanium";
 @import "@fontsource-variable/playfair-display";
 @import "@fontsource-variable/jetbrains-mono";
-@import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -85,8 +84,8 @@
 }
 
 @theme inline {
-	--font-sans: 'Geist Variable', sans-serif;
-	--font-heading: 'Geist Variable', sans-serif;
+	--font-sans: 'DM Sans Variable', sans-serif;
+	--font-heading: 'Playfair Display Variable', serif;
 	--font-display: 'Playfair Display Variable', serif;
 	--color-sidebar-ring: var(--sidebar-ring);
 	--color-sidebar-border: var(--sidebar-border);
@@ -137,6 +136,9 @@
 	}
 	html {
 		@apply font-sans;
+	}
+	h1, h2, h3, h4, h5, h6 {
+		@apply font-heading;
 	}
 }
 

@@ -8,6 +8,9 @@
       "labels": "Labels",
       "accountActions": "Actions for {name}"
     },
+    "search": {
+      "placeholder": "Search mails…"
+    },
     "panel": {
       "resize": "Resize the assistant"
     },

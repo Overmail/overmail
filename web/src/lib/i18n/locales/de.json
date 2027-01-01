@@ -8,6 +8,9 @@
       "labels": "Labels",
       "accountActions": "Aktionen für {name}"
     },
+    "search": {
+      "placeholder": "Mails durchsuchen…"
+    },
     "panel": {
       "resize": "Breite des Assistenten ändern"
     },

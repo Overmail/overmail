@@ -1,0 +1,172 @@
+<script lang="ts">
+    import {createHotkey, createHotkeyAttachment} from "@tanstack/svelte-hotkeys";
+    import {flushSync} from "svelte";
+    import {cubicOut} from "svelte/easing";
+    import {fade} from "svelte/transition";
+    import {MagnifyingGlassIcon} from "phosphor-svelte";
+    import {_} from "svelte-i18n";
+
+    const DURATION_MS = 200;
+
+    let {
+        raised = $bindable(false),
+        restoreFocus = null,
+    }: {
+        /**
+         * Whether the field is laid over the page, its way in and out included. The bar has to
+         * stand above everything else for that long, see AppHeader.
+         */
+        raised?: boolean;
+        /** Where the keyboard goes once the search closes; without it, back to the button. */
+        restoreFocus?: (() => void) | null;
+    } = $props();
+
+    let open = $state(false);
+    /** What is typed. Nothing searches for it yet; it stays when the field closes. */
+    let query = $state("");
+
+    let trigger: HTMLButtonElement | undefined = $state();
+    let input: HTMLInputElement | undefined = $state();
+
+    function show() {
+        // Flushed, so the input is there to be focused within the click itself: a phone only
+        // brings up its keyboard for a focus that happens in the gesture.
+        flushSync(() => {
+            raised = true;
+            open = true;
+        });
+        input?.focus();
+    }
+
+    function close() {
+        open = false;
+        if (restoreFocus) restoreFocus();
+        else trigger?.focus();
+    }
+
+    /** What has the keyboard to itself while it is open. */
+    const OVERLAYS = ["dialog", "alert-dialog", "sheet", "dropdown-menu", "popover", "select"]
+        .map((name) => `[data-slot=${name}-content]`)
+        .join(", ");
+
+    function showFromKeyboard(event: KeyboardEvent) {
+        // The library falls back to the physical key, and where a US keyboard has its slash a
+        // German one has the hyphen. Only the character counts here.
+        if (event.key !== "/") return;
+        if (document.querySelector(OVERLAYS) !== null) return;
+
+        // Or the slash that opened the field would be the first thing in it.
+        event.preventDefault();
+        show();
+    }
+
+    // Left to the callback, which may yet decide that the key was not meant for the search.
+    const slashOptions = () => ({
+        enabled: !open,
+        ignoreInputs: true,
+        preventDefault: false,
+        stopPropagation: false,
+    });
+
+    // Twice, because shift has to match as well: the slash is a key of its own on a US keyboard
+    // and Shift+7 on a German one.
+    createHotkey("/", showFromKeyboard, slashOptions);
+    createHotkey({key: "/", shift: true}, showFromKeyboard, slashOptions);
+
+    // On the input rather than on the document: it gets the key first and keeps it, so the open
+    // mail, which closes on Escape too, does not go along with the search.
+    const closeOnEscape = createHotkeyAttachment("Escape", (event) => {
+        // Escape also ends the composition of an input method; that one is not ours.
+        if (!event.isComposing) close();
+    });
+
+    /** Tabbing out closes; another window taking the focus has no related target and does not. */
+    function onfocusout(event: FocusEvent & {currentTarget: HTMLElement}) {
+        const next = event.relatedTarget as Node | null;
+        if (next !== null && !event.currentTarget.contains(next)) open = false;
+    }
+
+    /**
+     * From the box of the button to the full width of the bar, and back.
+     *
+     * Measured against the parent, which does not move, because the field itself is in the
+     * middle of this very movement when it is closed early.
+     */
+    function grow(node: HTMLElement) {
+        if (!trigger || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            return {duration: 0};
+        }
+
+        const from = trigger.getBoundingClientRect();
+        const to = node.parentElement!.getBoundingClientRect();
+        const left = from.left - to.left;
+        const right = to.right - from.right;
+
+        return {
+            duration: DURATION_MS,
+            easing: cubicOut,
+            css: (_t: number, u: number) => `margin-left: ${u * left}px; margin-right: ${u * right}px`,
+        };
+    }
+</script>
+
+<!--
+  The search at rest: a button that looks like the input it turns into.
+
+  No breakpoint for narrow bars: the text truncates until only the icon is left, whatever it is
+  that takes the room -- the window, the assistant or an open mail.
+
+  Only see-through while the field is out, not gone: it holds the place the field returns to.
+-->
+<button
+        bind:this={trigger}
+        type="button"
+        class={[
+            "bg-input/50 text-muted-foreground hover:bg-input/70 focus-visible:border-ring focus-visible:ring-ring/30 flex h-8 max-w-md min-w-8 flex-1 cursor-text items-center gap-2 overflow-hidden rounded-3xl border border-transparent px-[7px] text-base outline-none transition-[color,box-shadow,background-color] focus-visible:ring-3 md:text-sm",
+            raised && "opacity-0",
+        ]}
+        aria-label={$_("app.search.placeholder")}
+        aria-expanded={open}
+        aria-keyshortcuts="/"
+        onclick={show}
+>
+    <MagnifyingGlassIcon class="size-4 shrink-0" />
+    <span class={["truncate", query && "text-foreground"]}>{query || $_("app.search.placeholder")}</span>
+</button>
+
+{#if open}
+    <!-- Escape does the same for the keyboard. -->
+    <div
+            role="presentation"
+            class="fixed inset-0 z-10 bg-black/30"
+            transition:fade={{duration: DURATION_MS}}
+            onclick={close}
+    ></div>
+
+    <!-- Against the header, which is the nearest positioned box; the insets are the bar's own
+         padding. -->
+    <div class="absolute inset-x-4 top-2 z-20 lg:inset-x-6" role="search" {onfocusout}>
+        <!-- Two backgrounds: the input's is translucent, and the bar would show through it. -->
+        <div
+                class="bg-background rounded-3xl"
+                transition:grow
+                onoutroend={() => (raised = false)}
+        >
+            <div
+                    class="bg-input/50 focus-within:border-ring focus-within:ring-ring/30 flex h-8 items-center gap-2 overflow-hidden rounded-3xl border border-transparent px-[7px] transition-[box-shadow,border-color] focus-within:ring-3"
+            >
+                <MagnifyingGlassIcon class="text-muted-foreground size-4 shrink-0" />
+                <input
+                        bind:this={input}
+                        bind:value={query}
+                        type="search"
+                        autocomplete="off"
+                        class="placeholder:text-muted-foreground h-full min-w-0 flex-1 bg-transparent text-base outline-none md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
+                        placeholder={$_("app.search.placeholder")}
+                        aria-label={$_("app.search.placeholder")}
+                        {@attach closeOnEscape}
+                />
+            </div>
+        </div>
+    </div>
+{/if}

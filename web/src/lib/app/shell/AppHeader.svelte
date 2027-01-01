@@ -2,6 +2,7 @@
     import * as Sidebar from "$lib/components/ui/sidebar";
     import {Separator} from "$lib/components/ui/separator";
     import {currentNavItem} from "$lib/app/shell/nav";
+    import HeaderSearch from "$lib/app/shell/HeaderSearch.svelte";
     import type {HeaderCover, PageHeader} from "$lib/app/shell/pageHeader.svelte";
     import {page} from "$app/state";
     import {_} from "svelte-i18n";
@@ -18,6 +19,9 @@
 
     // Routes outside the menu -- none so far -- fall back to the product name over an empty bar.
     const item = $derived(currentNavItem(page.url));
+
+    /** Whether the search is laid over the page; see HeaderSearch. */
+    let searchRaised = $state(false);
 
     /**
      * The room the cover takes at the end of the bar, opened and closed with it.
@@ -40,18 +44,40 @@
     }
 </script>
 
-<!-- Sticky: the page is one scroll container, so without this the bar with the page's name and
+<!-- Sticky: the page is one scroll container, so without this the bar with the search and
      the assistant scrolls away with the greeting. Above what the pages stick themselves, and with
-     a background of its own -- rows would otherwise run through it. -->
+     a background of its own -- rows would otherwise run through it.
+
+     Above the mail panel and the assistant as well while the search is out: it dims them along
+     with the page, and its field runs over the mail panel. -->
 <header
-        class="bg-background sticky top-0 z-30 flex shrink-0 items-center gap-2 transition-[width,height] ease-linear h-12"
+        class={[
+            "sticky top-0 flex shrink-0 items-center gap-2 transition-[width,height] ease-linear h-12",
+            searchRaised ? "z-60" : "bg-background z-30",
+        ]}
 >
+    <!-- Raised, the bar's own background would wipe out the top of the mail panel, so it ends
+         where the panel starts. -->
+    {#if searchRaised}
+        <div
+                aria-hidden="true"
+                class="bg-background absolute inset-y-0 start-0 -z-10"
+                style:inset-inline-end="{header.coveredEnd.present ? header.coveredEnd.width : 0}px"
+        ></div>
+    {/if}
     <div class="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
         <!-- Only where the sidebar is a sheet over the page: there this is the one way to it.
              Beside the page it folds itself, from a button of its own. -->
         <Sidebar.Trigger class="-ms-1 md:hidden" />
         <Separator orientation="vertical" class="mx-2 data-[orientation=vertical]:h-4 md:hidden" />
-        <h1 class="text-base font-medium">{item ? $_(item.key) : $_('app.name')}</h1>
+        <!-- Not shown, the sidebar already says where one is; a screen reader still gets the
+             page's heading. -->
+        <h1 class="sr-only">{item ? $_(item.key) : $_('app.name')}</h1>
+        <!-- Shares the free room with the `ms-auto` of the controls, so the search sits in the
+             middle of what they leave of the bar. -->
+        <div class="ms-auto flex max-w-md min-w-8 flex-1">
+            <HeaderSearch bind:raised={searchRaised} restoreFocus={header.restoreFocus} />
+        </div>
         <!-- The controls and the room next to them are one item of the bar, not two: the bar
              sets a gap between its items, and a second item appearing would step them over by it
              the moment the panel opens on top of the movement below. -->

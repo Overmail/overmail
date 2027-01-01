@@ -17,4 +17,11 @@ interface OvermailAccountDao {
 
     @Query("SELECT * FROM overmail_account WHERE id = :id")
     fun findById(id: Uuid): Flow<DbOvermailAccount?>
+
+    /**
+     * Removes the account signed in with [token], and with it everything cached for it. By token
+     * rather than by id: an account that has signed in again meanwhile has another one and stays.
+     */
+    @Query("DELETE FROM overmail_account WHERE token = :token")
+    suspend fun deleteByToken(token: String): Int
 }

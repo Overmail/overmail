@@ -56,6 +56,9 @@ modules are entry points and nothing else.
   everything it writes (`http/api/BackendHeaders.kt`), a proxy or werkbank's login page does not,
   so a 404 from them is a wrong homeserver rather than a missing resource. Both clients get
   retries and request logging from `installClientDefaults()`.
+- **A session the server refuses signs the account out** (`onSessionRefused`, installed on the
+  app's client in `di/koin.kt`): a 401 of the server's own deletes the account with that token, its
+  cache goes with it, and `App.kt` shows the onboarding once none is left.
 - **The in-app updater is Android-only** (`androidMain`, wired in `platformModule()`): it compares
   `CURRENT_VERSION` against the latest GitHub release, shows the release changelogs and
   downloads/installs the matching per-ABI APK. It relies on the release tags and asset names

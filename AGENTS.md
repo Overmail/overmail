@@ -491,6 +491,9 @@ attachment names, text and the month a mail was sent in. `data/search/` holds it
   with every search.
 - **In the web app the search is `lib/app/search/EmailSearchViewModel`**: it decides what every key
   does, the focus stays in the input throughout, and `HeaderSearch` only hands the keys over.
+- **The assistant searches with it too**: `SearchEmailsTool`'s `text` is this search. What the search
+  bar hands over is a chat message with the purpose `search`; the instructions that go with it are
+  `ChatAgent.SEARCH_INSTRUCTIONS`, which neither the chat nor its name shows.
 - **Not the listing's `query`**: that one filters with `TextSearch`, which the app mirrors word for
   word to filter its cache.
 

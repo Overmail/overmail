@@ -3,6 +3,10 @@ package es.jvbabi.overmail.server.ai.chat.tools
 import ai.koog.agents.core.tools.Tool
 import ai.koog.agents.core.tools.annotations.LLMDescription
 import ai.koog.serialization.typeToken
+import es.jvbabi.overmail.server.data.search.SearchFilters
+import es.jvbabi.overmail.server.data.search.SearchQuery
+import es.jvbabi.overmail.server.data.search.labelsNamed
+import es.jvbabi.overmail.server.data.search.searchEmails
 import es.jvbabi.overmail.server.database.OvermailDatabase
 import es.jvbabi.overmail.server.database.models.EmailLabels
 import es.jvbabi.overmail.server.database.models.EmailUsers
@@ -35,9 +39,12 @@ private const val MAX_RESULTS = 15
  */
 private const val MAX_CANDIDATES = 2_000
 
+/** How many matches of a text the other arguments may narrow down. */
+private const val MAX_TEXT_MATCHES = 200
+
 /**
- * Finds mails by sender, subject and a few exact parameters, and answers with their metadata --
- * never their content. Reading one is [ReadEmailTool]'s job, which the agent can call for any id
+ * Finds mails by what they say, sender, subject and a few exact parameters, and answers with their
+ * metadata -- never their content. Reading one is [ReadEmailTool]'s job, which the agent can call for any id
  * from here.
  *
  * Bound to a single user like every chat tool: the mailbox it searches is the one of [userId],
@@ -54,13 +61,23 @@ class SearchEmailsTool(
     name = NAME,
     description = "Search the user's emails and get their metadata: id, subject, sender, send " +
         "time, read state and labels. Every argument is optional and they are combined with AND; " +
-        "with none the newest emails come back. Subject and sender are matched loosely, so a " +
+        "with none the newest emails come back. `text` searches everything about an email, its " +
+        "content included, and returns the best matches first; it is the argument to start with. " +
+        "It wants all of its words, so use few and telling ones, and call this again with " +
+        "synonyms or another language rather than putting them all into one search. Subject and sender are matched loosely, so a " +
         "part of a word or an address is enough. Read one of the results with the " +
         "`${ReadEmailTool.NAME}` tool when its content matters.",
 ) {
 
     @Serializable
     data class Args(
+        @property:LLMDescription(
+            "Words to find in the subject, people, attachment names or content, in any order, e.g. " +
+                "`invoice notion`. Typos and parts of words are fine. From three words on, an email " +
+                "may lack one of them, which is then listed in its `missing_words`."
+        )
+        @SerialName("text") val text: String? = null,
+
         @property:LLMDescription("Part of the subject, e.g. `invoice`. Matched loosely.")
         @SerialName("subject") val subject: String? = null,
 
@@ -71,6 +88,18 @@ class SearchEmailsTool(
 
         @property:LLMDescription("Name of a label the email must carry, e.g. `Studium`.")
         @SerialName("label") val label: String? = null,
+
+        @property:LLMDescription("Ids of people the email is from, as in `[sender:<id>]`; any one of them.")
+        @SerialName("from_ids") val fromIds: List<String>? = null,
+
+        @property:LLMDescription("Ids of people the email is addressed to, as in `[sender:<id>]`; all of them.")
+        @SerialName("to_ids") val toIds: List<String>? = null,
+
+        @property:LLMDescription("Ids of people who wrote or received the email, as in `[sender:<id>]`; all of them.")
+        @SerialName("from_or_to_ids") val fromOrToIds: List<String>? = null,
+
+        @property:LLMDescription("Ids of labels the email must carry, as in `[label:<id>]`; all of them.")
+        @SerialName("label_ids") val labelIds: List<String>? = null,
 
         @property:LLMDescription("`true` for read emails only, `false` for unread ones.")
         @SerialName("is_read") val isRead: Boolean? = null,
@@ -115,6 +144,8 @@ class SearchEmailsTool(
             @SerialName("sent") val sent: String,
             @SerialName("is_read") val isRead: Boolean,
             @SerialName("labels") val labels: List<Label>,
+            /** The words of `text` it was found without. */
+            @SerialName("missing_words") val missingWords: List<String> = emptyList(),
         )
 
         @Serializable
@@ -129,11 +160,17 @@ class SearchEmailsTool(
             ?.let { parseDate(it, endOfDay = false) ?: return Result.InvalidArgument("sent_after", DATE_HINT) }
         val sentBefore = args.sentBefore
             ?.let { parseDate(it, endOfDay = true) ?: return Result.InvalidArgument("sent_before", DATE_HINT) }
+        val filters = SearchFilters(
+            from = parseIds(args.fromIds) ?: return Result.InvalidArgument("from_ids", ID_HINT),
+            to = parseIds(args.toIds) ?: return Result.InvalidArgument("to_ids", ID_HINT),
+            with = parseIds(args.fromOrToIds) ?: return Result.InvalidArgument("from_or_to_ids", ID_HINT),
+            labels = parseIds(args.labelIds) ?: return Result.InvalidArgument("label_ids", ID_HINT),
+        )
         val limit = args.limit?.coerceIn(1, MAX_RESULTS) ?: MAX_RESULTS
 
         // Emitted for the search that ran, not for its outcome: the user asked what was looked
         // for, and "nothing found" is an answer to that too.
-        onSearch(markup(subject = args.subject, sender = args.sender))
+        onSearch(markup(subject = args.subject, sender = args.sender, text = args.text))
 
         return database.query {
             // Everything that can be a condition in sql is one; only the loose matching of
@@ -150,7 +187,19 @@ class SearchEmailsTool(
                     EmailUsers.id,
                     EmailUsers.address,
                 )
-                .where { ImapAccounts.user eq userId }
+                .where { (ImapAccounts.user eq userId) and filters.predicate() }
+
+            // The text is the search bar's search, which ranks: its order is kept below.
+            val matches = args.text?.takeIf { it.isNotBlank() }?.let { text ->
+                val search = SearchQuery(text)
+                searchEmails(
+                    userId = userId,
+                    query = search,
+                    limit = MAX_TEXT_MATCHES,
+                    filters = filters.copy(anyLabelOf = labelsNamed(userId, search)),
+                ).withIndex().associateBy { (_, match) -> match.id }
+            }
+            matches?.let { query.andWhere { Emails.id inList it.keys } }
 
             args.isRead?.let { isRead -> query.andWhere { Emails.isRead eq isRead } }
             sentAfter?.let { after -> query.andWhere { Emails.sent greaterEq after } }
@@ -187,6 +236,9 @@ class SearchEmailsTool(
                         || row[Emails.senderName]?.fuzzyContains(args.sender) == true
                     subjectMatches && senderMatches
                 }
+                .let { rows ->
+                    if (matches == null) rows else rows.sortedBy { row -> matches.getValue(row[Emails.id].value).index }
+                }
 
             val page = candidates.take(limit)
             val labels = labelsOf(page.map { row -> row[Emails.id].value })
@@ -203,6 +255,7 @@ class SearchEmailsTool(
                         sent = row[Emails.sent].toString(),
                         isRead = row[Emails.isRead],
                         labels = labels[id].orEmpty(),
+                        missingWords = matches?.get(id)?.value?.missing.orEmpty(),
                     )
                 },
                 moreResults = candidates.size > page.size,
@@ -225,6 +278,13 @@ class SearchEmailsTool(
 
     companion object {
         const val NAME = "search_emails"
+
+        private const val ID_HINT = "Expected ids as the user's message or a tool result gave them."
+
+        /** Null when one of them is no id; the brackets a reference is written in are fine. */
+        private fun parseIds(ids: List<String>?): Set<Uuid>? = ids.orEmpty()
+            .map { id -> Uuid.parseOrNull(id.trim().removeSurrounding("[", "]").substringAfter(':')) ?: return null }
+            .toSet()
 
         private const val DATE_HINT = "Expected a date as YYYY-MM-DD."
 
@@ -249,7 +309,9 @@ class SearchEmailsTool(
          * The element the chat renders for a search the agent ran. Only what was searched for --
          * an argument that was not given stays empty and is left out by the client.
          */
-        fun markup(subject: String?, sender: String?): String =
-            """<toolcall-search-emails subject="${escapeAttribute(subject.orEmpty())}" sender="${escapeAttribute(sender.orEmpty())}"></toolcall-search-emails>"""
+        fun markup(subject: String?, sender: String?, text: String? = null): String {
+            val searchedText = if (text.isNullOrBlank()) "" else """ text="${escapeAttribute(text)}""""
+            return """<toolcall-search-emails subject="${escapeAttribute(subject.orEmpty())}" sender="${escapeAttribute(sender.orEmpty())}"$searchedText></toolcall-search-emails>"""
+        }
     }
 }

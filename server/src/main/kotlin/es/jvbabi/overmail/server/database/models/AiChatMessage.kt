@@ -62,8 +62,16 @@ class AiChatMessage(id: EntityID<Id>): UuidEntity(id) {
         @Serializable
         @SerialName("user")
         data class UserMessageContent(
-            @SerialName("segments") val segments: List<Segment>
+            @SerialName("segments") val segments: List<Segment>,
+            /** What the message is for when that is more than it says, see `ChatAgent`. */
+            @SerialName("purpose") val purpose: Purpose? = null,
         ): MessageContent() {
+            @Serializable
+            enum class Purpose {
+                /** The search bar handed its search over. */
+                @SerialName("search") Search,
+            }
+
             @Serializable
             sealed class Segment {
                 @Serializable

@@ -93,6 +93,26 @@ class ChatPromptTest {
         )
     }
 
+    @Test
+    fun `a search handed over tells the model what to do with it, and keeps what the user wrote apart`() {
+        val person = Uuid.random()
+        val segments = listOf(
+            AiChatMessage.MessageContent.UserMessageContent.Segment.Text("Suche in meinen Mails: strom\nVon:"),
+            AiChatMessage.MessageContent.UserMessageContent.Segment.Sender(person),
+        )
+
+        val search = AiChatMessage.MessageContent.UserMessageContent(
+            segments = segments,
+            purpose = AiChatMessage.MessageContent.UserMessageContent.Purpose.Search,
+        ).asTurnMessage()
+        // What the chat is named after.
+        assertEquals("Suche in meinen Mails: strom\nVon: [sender:$person]", search.question)
+        assertEquals("${search.question}\n\n${ChatAgent.SEARCH_INSTRUCTIONS}", search.text)
+
+        val message = AiChatMessage.MessageContent.UserMessageContent(segments).asTurnMessage()
+        assertEquals(message.question, message.text)
+    }
+
     /** The text of the assistant messages a replayed [answer] ends up as, tool calls left out. */
     private fun replayedText(
         answer: String,

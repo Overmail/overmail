@@ -122,6 +122,27 @@ class MessageTest {
         assertNull(database.query { AiChatMessage.find { AiChatMessages.chatId eq foreignChat }.firstOrNull() })
     }
 
+    @Test
+    fun `a search handed over is kept as one`() = testApplication {
+        setUpUser()
+        installRoute()
+
+        client.post("/api/webapp/ai/chat") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"chat_id": null, "prompt": {"type": "normal", "purpose": "search", "segments": [{"type": "text", "content": "strom"}]}}""")
+        }
+        send(chatId = null, text = "strom")
+
+        // Only the one that said so: the other is a message like any other.
+        val purposes = database.query {
+            AiChatMessage.all()
+                .mapNotNull { it.content as? AiChatMessage.MessageContent.UserMessageContent }
+                .filter { it.segments == listOf(AiChatMessage.MessageContent.UserMessageContent.Segment.Text("strom")) }
+                .map { it.purpose }
+        }
+        assertEquals(setOf(null, AiChatMessage.MessageContent.UserMessageContent.Purpose.Search), purposes.toSet())
+    }
+
     private suspend fun ApplicationTestBuilder.send(chatId: String?, text: String) =
         Json.parseToJsonElement(
             client.post("/api/webapp/ai/chat") {

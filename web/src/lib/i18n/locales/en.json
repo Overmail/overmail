@@ -101,6 +101,10 @@
       "day": "Good afternoon, {name}",
       "evening": "Good evening, {name}"
     },
+    "lockedInboxes": {
+      "message": "{count, plural, one {Access to {accounts} has expired. No new emails are being imported for this account.} other {Access to {accounts} has expired. No new emails are being imported for these accounts.}}",
+      "fix": "Update sign-in"
+    },
     "mailbox": {
       "count": "{count, plural, one {You have # mail in your inbox} other {You have # mails in your inbox}}"
     },

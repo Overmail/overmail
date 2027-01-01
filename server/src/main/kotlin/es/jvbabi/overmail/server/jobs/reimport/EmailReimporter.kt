@@ -4,6 +4,7 @@ import es.jvbabi.overmail.kamel.ImapFolder
 import es.jvbabi.overmail.kamel.MailClient
 import es.jvbabi.overmail.kamel.MailFolder
 import es.jvbabi.overmail.server.data.notifier.MailNotifier
+import es.jvbabi.overmail.server.data.search.EmailSearchIndexer
 import es.jvbabi.overmail.server.database.OvermailDatabase
 import es.jvbabi.overmail.server.database.models.Attachments
 import es.jvbabi.overmail.server.database.models.Email
@@ -45,11 +46,13 @@ import es.jvbabi.overmail.kamel.Email as KamelEmail
  * found by and so cannot have changed.
  *
  * It does not go through the import pipeline: nothing is new about the mail, so it is neither
- * classified nor pushed. The preview is worked out again, and the listings are told.
+ * classified nor pushed. The preview and the search entry are worked out again, and the
+ * listings are told.
  */
 class EmailReimporter(
     private val database: OvermailDatabase,
     private val previewGenerator: EmailPreviewGenerator,
+    private val searchIndexer: EmailSearchIndexer,
     private val mailNotifier: MailNotifier,
     private val connect: (ImapConnection) -> MailClient = ::imapClient,
 ) {
@@ -93,6 +96,7 @@ class EmailReimporter(
             for (folder in folders) {
                 if (replaceFrom(folder, emailId, target)) {
                     previewGenerator.generatePreview(database.query { Email[emailId] })
+                    searchIndexer.index(emailId)
                     mailNotifier.notifyMailChanged(target.userId, emailId, movedListings = false)
                     return Result.Reimported(folder.fullName)
                 }

@@ -15,6 +15,7 @@ server/src/main/kotlin/es/jvbabi/overmail/server/
   database/models/     one file per table: the UuidTable object and its UuidEntity
   http/                Ktor engine, config and routes
   http/api/            what every route needs: the current user, url resources, errors
+  data/search/         the mail search, see [Search](#search)
   jobs/                background work
   jobs/importer/       the IMAP import, see [Importer](#importer)
   telemetry/           the OpenTelemetry setup and the span helper, see [Telemetry](#telemetry)
@@ -441,7 +442,7 @@ tested on its own:
 | `MailboxImporter` | *when* a folder is read: the poll timer and, with push, `IDLE` | the database |
 | `FolderSynchronizer` | *which* mails of a folder are new, by UID | what happens to a mail |
 | `EmailImportPipeline` | what happens to one mail: `EmailInserter`, then every `ImportStep` | IMAP |
-| `EmailInserter`, `ImportStep`s | one thing each: store, preview, classify, download images, notify | each other |
+| `EmailInserter`, `ImportStep`s | one thing each: store, preview, index, classify, download images, notify | each other |
 
 - **A pass reads only what is new.** `ImapFolderCursors` holds the last UID dealt with per account
   and folder; a pass fetches `UID n+1:*`. No cursor, or a changed `UIDVALIDITY`, reads the folder
@@ -463,6 +464,28 @@ tested on its own:
 - **Tests fake the mailbox, not the database.** `MailClient`/`MailFolder` are kamel's interfaces
   and `ImporterFixtures.kt` has in-memory ones; mails are built with `KamelEmail.parse(raw, uid,
   flags)`. Timing is tested on virtual time (`runTest`), everything that stores on H2.
+
+## Search
+
+`GET /api/emails/search` finds mails by words that may be spread over subject, sender, recipients,
+attachment names, text and the month a mail was sent in. `data/search/` holds it:
+
+| Part | Job |
+|---|---|
+| `SearchText.kt` | how text is folded into words; the index and a query go through the same functions |
+| `EmailSearchIndexer` | writes `EmailSearchEntries` and `EmailSearchWords`: an `ImportStep`, the re-import, and a backfill at startup |
+| `searchEmails` | which mails, in which order |
+| `SearchQuery` | what is marked in a result, and the excerpt |
+
+- **The index stores words with one space around each**, so `LIKE '% word %'`, `'% word%'` and
+  `'%word%'` ask for a whole word, a beginning and a part. On Postgres a `pg_trgm` index answers
+  that; without the extension (and on H2) the same query reads every mail.
+- **Raise `EmailSearchIndexer.VERSION` whenever a mail is read differently** -- the folding, the
+  fields, `readableBody` -- or older mails keep what they were indexed with.
+- **A word is only corrected when hardly any mail has it**, and only to words in the user's own
+  mails (`EmailSearchWords`). Numbers are never corrected.
+- **Not the listing's `query`**: that one filters with `TextSearch`, which the app mirrors word for
+  word to filter its cache.
 
 ## Push
 

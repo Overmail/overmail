@@ -1,6 +1,7 @@
 package es.jvbabi.overmail.server.jobs.reimport
 
 import es.jvbabi.overmail.server.data.notifier.MailNotifier
+import es.jvbabi.overmail.server.data.search.EmailSearchIndexer
 import es.jvbabi.overmail.server.database.models.Email
 import es.jvbabi.overmail.server.jobs.importer.EmailInserter
 import es.jvbabi.overmail.server.jobs.importer.EmailInserterImpl
@@ -23,6 +24,7 @@ class EmailReimporterTest {
     private fun reimporter(vararg folders: FakeFolder) = EmailReimporter(
         database = database,
         previewGenerator = EmailPreviewGeneratorImpl(database),
+        searchIndexer = EmailSearchIndexer(database),
         mailNotifier = MailNotifier(),
         connect = { FakeClient(*folders) },
     )

@@ -2,6 +2,7 @@ package es.jvbabi.overmail.server.jobs.importer
 
 import es.jvbabi.overmail.server.data.images.RemoteImageDownloader
 import es.jvbabi.overmail.server.data.notifier.MailNotifier
+import es.jvbabi.overmail.server.data.search.EmailSearchIndexer
 import es.jvbabi.overmail.server.database.models.Email
 import es.jvbabi.overmail.server.database.models.ImapAccountFolderSync
 import kotlinx.coroutines.withTimeoutOrNull
@@ -68,6 +69,11 @@ fun interface ImportStep {
 /** A mail is in a listing the moment it is imported, so its preview is not left to the queue. */
 class GeneratePreviewStep(private val generator: EmailPreviewGenerator) : ImportStep {
     override suspend fun run(email: Email, context: ImportContext) = generator.generatePreview(email)
+}
+
+/** Before the mail is announced: whoever is told about it can search for it. */
+class IndexForSearchStep(private val indexer: EmailSearchIndexer) : ImportStep {
+    override suspend fun run(email: Email, context: ImportContext) = indexer.index(email.id.value)
 }
 
 /**

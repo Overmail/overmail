@@ -4,10 +4,13 @@ import es.jvbabi.overmail.server.database.models.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
+import org.slf4j.LoggerFactory
+import java.sql.SQLException
 
 private const val POSTGRES_DRIVER = "org.postgresql.Driver"
 
@@ -26,6 +29,8 @@ class OvermailDatabase(private val database: Database) {
             password = config.password,
         )
     )
+
+    private val logger = LoggerFactory.getLogger(OvermailDatabase::class.java)
 
     companion object {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLenient = true; prettyPrint = false }
@@ -52,6 +57,7 @@ class OvermailDatabase(private val database: Database) {
             SchemaUtils.create(RemoteImages)
             SchemaUtils.create(EmailPreviews)
             SchemaUtils.create(EmailRecipients)
+            SchemaUtils.create(EmailSearchEntries, EmailSearchWords)
             SchemaUtils.create(EmailAiClassificationEvents)
             SchemaUtils.create(Labels, EmailLabels)
             SchemaUtils.create(Stacks, EmailStacks)
@@ -63,6 +69,28 @@ class OvermailDatabase(private val database: Database) {
             SchemaUtils.create(Views)
             SchemaUtils.create(Sessions)
             SchemaUtils.create(ApiKeys)
+        }
+        createSearchIndex()
+    }
+
+    /**
+     * The index behind the search's `LIKE '%word%'`, which a btree cannot answer. It comes with
+     * the `pg_trgm` extension, and a database that does not have or allow it is searched without:
+     * slower by the size of the mailbox, with the same results.
+     */
+    private suspend fun createSearchIndex() {
+        // In the tests this is H2, which has neither.
+        if (database.dialect !is PostgreSQLDialect) return
+        try {
+            query {
+                // Uncompressed: a search looks into the same text a dozen times, and every look
+                // unpacks it again.
+                exec("ALTER TABLE email_search_entries ALTER COLUMN content SET STORAGE EXTERNAL")
+                exec("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+                exec("CREATE INDEX IF NOT EXISTS email_search_entries_content_trgm ON email_search_entries USING gin (content gin_trgm_ops)")
+            }
+        } catch (cause: SQLException) {
+            logger.warn("No trigram index for the search, it reads every mail instead: ${cause.message}")
         }
     }
 

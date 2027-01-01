@@ -18,7 +18,8 @@ object HtmlToText {
         "h1", "h2", "h3", "h4", "h5", "h6",
     )
 
-    fun convert(html: String): String {
+    /** [linkTargets] keeps where a link goes, behind its text. */
+    fun convert(html: String, linkTargets: Boolean = true): String {
         val body = Jsoup.parse(html).body()
         // Their text content is markup, not prose. Removed up front because a NodeVisitor
         // cannot skip a subtree once it has descended into it.
@@ -45,7 +46,7 @@ object HtmlToText {
                 if (node !is Element) return
                 // The link text alone can hide the actual target ("Klick hier"): magic links and
                 // confirmation URLs live in the href, so it stays part of the extracted text.
-                if (node.tagName() == "a") {
+                if (linkTargets && node.tagName() == "a") {
                     val href = node.attr("href")
                     if (href.isNotBlank() && !href.startsWith("#") && href != node.text()) {
                         out.append(" ($href)")

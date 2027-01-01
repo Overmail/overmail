@@ -14,7 +14,17 @@
       "searching": "Suche läuft…",
       "empty": "Keine Mails gefunden.",
       "failed": "Die Suche hat nicht geantwortet. Versuch es gleich noch einmal.",
-      "without": "Ohne:"
+      "without": "Ohne:",
+      "people": "Personen",
+      "emails": "Mails",
+      "clear": "Suche leeren",
+      "removePerson": "{name} entfernen",
+      "changeMode": "{mode}: {name}. Ändern",
+      "mode": {
+        "with": "Alle",
+        "from": "Von",
+        "to": "An"
+      }
     },
     "panel": {
       "resize": "Breite des Assistenten ändern"

@@ -25,8 +25,25 @@ test("the query is encoded, and the answer read", async () => {
 
     const [email] = await findEmails("a&b c");
 
-    expect(asked).toBe("/api/emails/search?query=a%26b%20c");
+    expect(asked).toBe("/api/emails/search?query=a%26b+c");
     expect(email).toMatchObject({id: "1", avatarUrl: "/a", avatarPadding: 0.1, missing: ["x"]});
+});
+
+test("people are asked for by what they are to the mail", async () => {
+    let asked = "";
+    globalThis.fetch = (async (url: string) => {
+        asked = url;
+        return Response.json({emails: []});
+    }) as unknown as typeof fetch;
+    const person = (id: string) => ({id, name: null, address: `${id}@x`, avatarUrl: null, avatarPadding: null});
+
+    await findEmails("", [
+        {person: person("1"), mode: "from"},
+        {person: person("2"), mode: "with"},
+        {person: person("3"), mode: "from"},
+    ]);
+
+    expect(Object.fromEntries(new URL(asked, "http://x").searchParams)).toEqual({query: "", from: "1,3", with: "2"});
 });
 
 test("a server that does not answer is an error, not an empty result", () => {

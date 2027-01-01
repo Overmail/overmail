@@ -1,13 +1,15 @@
 <script lang="ts">
     import {createHotkey, createHotkeyAttachment} from "@tanstack/svelte-hotkeys";
     import {goto} from "$app/navigation";
-    import {flushSync} from "svelte";
+    import {flushSync, tick} from "svelte";
     import {cubicOut} from "svelte/easing";
     import {fade} from "svelte/transition";
-    import {MagnifyingGlassIcon} from "phosphor-svelte";
+    import {MagnifyingGlassIcon, XIcon} from "phosphor-svelte";
     import {_} from "svelte-i18n";
     import {emailPath} from "$lib/app/mails/emailPath";
     import EmailSearchResults from "$lib/app/search/EmailSearchResults.svelte";
+    import PersonFilterChip from "$lib/app/search/PersonFilterChip.svelte";
+    import {nextMode} from "$lib/app/search/peopleSearch";
     import {EmailSearchViewModel} from "$lib/app/search/EmailSearchViewModel.svelte";
 
     const DURATION_MS = 200;
@@ -41,10 +43,12 @@
             open = true;
         });
         input?.focus();
+        input?.setSelectionRange(search.caret, search.caret);
     }
 
     function close() {
         open = false;
+        search.selectedFilter = null;
         if (restoreFocus) restoreFocus();
         else trigger?.focus();
     }
@@ -58,17 +62,46 @@
         input?.blur();
     }
 
-    function onkeydown(event: KeyboardEvent) {
+    /** What was typed, and where the caret went with it. */
+    function readInput() {
+        if (input) search.edit(input.value, input.selectionStart ?? input.value.length);
+    }
+
+    /**
+     * Back into the input after something changed the search around it. A changed value leaves the
+     * caret at the end, which is not where it was when a name was taken out of the middle.
+     */
+    async function putCaret() {
+        await tick();
+        input?.focus();
+        if (input && input.selectionStart !== search.caret) input.setSelectionRange(search.caret, search.caret);
+    }
+
+    /** Runs [change] and goes on typing: for everything the pointer does to the search. */
+    function withPointer(change: () => void) {
+        change();
+        void putCaret();
+    }
+
+    function onkeydown(event: KeyboardEvent & {currentTarget: HTMLInputElement}) {
         // Enter and the arrows also pick a suggestion of an input method; those are not ours.
         if (event.isComposing) return;
 
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        // Escape is [closeOnEscape]'s, and with a modifier a key is a shortcut of the browser.
+        if (event.key === "Escape" || event.metaKey || event.ctrlKey || event.altKey) return;
+
+        const {selectionStart, selectionEnd} = event.currentTarget;
+        // Held down to clear the text, Backspace stops there: a filter takes a press of its own.
+        if (event.key === "Backspace" && event.repeat && selectionEnd === 0) return;
+
+        if (search.press({key: event.key, shiftKey: event.shiftKey, atStart: selectionStart === 0 && selectionEnd === 0})) {
             event.preventDefault();
-            search.move(event.key === "ArrowDown" ? 1 : -1);
+            void putCaret();
         } else if (event.key === "Enter" && !search.isSearching) {
             // While it is searching, the highlighted one is still an answer to something else.
-            const email = search.results[search.highlighted];
-            if (!email) return;
+            const option = search.options[search.highlighted];
+            if (option?.kind !== "email") return;
+            const {email} = option;
             event.preventDefault();
             void goto(emailPath(email.id, email.subject?.text));
             leave();
@@ -108,8 +141,27 @@
     // mail, which closes on Escape too, does not go along with the search.
     const closeOnEscape = createHotkeyAttachment("Escape", (event) => {
         // Escape also ends the composition of an input method; that one is not ours.
-        if (!event.isComposing) close();
+        if (event.isComposing) return;
+        // A selected filter is let go of first.
+        if (!search.press({key: "Escape", shiftKey: false, atStart: false})) close();
     });
+
+    /**
+     * The focus stays in the input whatever the pointer presses around it. Not for the input
+     * itself, where pressing is what places the caret.
+     */
+    function keepFocus(event: MouseEvent) {
+        if (event.target !== input) event.preventDefault();
+    }
+
+    /** What a screen reader says the keys are on: a selected filter, or else the highlighted option. */
+    const activeDescendant = $derived(
+        search.selectedFilter !== null
+            ? `${resultsId}-filter-${search.selectedFilter}`
+            : search.highlighted >= 0
+              ? `${resultsId}-${search.highlighted}`
+              : undefined,
+    );
 
     /** Tabbing out closes; another window taking the focus has no related target and does not. */
     function onfocusout(event: FocusEvent & {currentTarget: HTMLElement}) {
@@ -162,7 +214,10 @@
         onclick={show}
 >
     <MagnifyingGlassIcon class="size-4 shrink-0" />
-    <span class={["truncate", search.query && "text-foreground"]}>{search.query || $_("app.search.placeholder")}</span>
+    {#each search.filters as filter (filter.person.id)}
+        <PersonFilterChip {filter} />
+    {/each}
+    <span class={["truncate", search.query && "text-foreground"]}>{search.query || (search.filters.length === 0 ? $_("app.search.placeholder") : "")}</span>
 </button>
 
 {#if open}
@@ -187,32 +242,77 @@
                     class="bg-input/50 focus-within:border-ring focus-within:ring-ring/30 flex h-8 items-center gap-2 overflow-hidden rounded-3xl border border-transparent px-[7px] transition-[box-shadow,border-color] focus-within:ring-3"
             >
                 <MagnifyingGlassIcon class="text-muted-foreground size-4 shrink-0" />
-                <input
-                        bind:this={input}
-                        bind:value={search.query}
-                        oninput={() => search.search()}
-                        {onkeydown}
-                        role="combobox"
-                        aria-autocomplete="list"
-                        aria-expanded={!search.isBlank}
-                        aria-controls={resultsId}
-                        aria-activedescendant={search.results.length > 0 ? `${resultsId}-${search.highlighted}` : undefined}
-                        type="search"
-                        autocomplete="off"
-                        class="placeholder:text-muted-foreground h-full min-w-0 flex-1 bg-transparent text-base outline-none md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
-                        placeholder={$_("app.search.placeholder")}
-                        aria-label={$_("app.search.placeholder")}
-                        {@attach closeOnEscape}
-                />
+                <!-- Scrolls instead of wrapping: the bar is one line high. -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                        class="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+                        onmousedown={keepFocus}
+                >
+                    {#each search.filters as filter, index (filter.person.id)}
+                        <PersonFilterChip
+                                id="{resultsId}-filter-{index}"
+                                {filter}
+                                selected={index === search.selectedFilter}
+                                onSelect={() => withPointer(() => (search.selectedFilter = index))}
+                                onNextMode={() => withPointer(() => search.setMode(index, nextMode(filter.mode, 1)))}
+                                onRemove={() => withPointer(() => search.remove(index))}
+                        />
+                    {/each}
+                    <input
+                            bind:this={input}
+                            value={search.query}
+                            oninput={readInput}
+                            onkeyup={readInput}
+                            onclick={() => {
+                                search.selectedFilter = null;
+                                readInput();
+                            }}
+                            {onkeydown}
+                            role="combobox"
+                            aria-autocomplete="list"
+                            aria-expanded={!search.isBlank}
+                            aria-controls={resultsId}
+                            aria-activedescendant={activeDescendant}
+                            type="search"
+                            autocomplete="off"
+                            class={[
+                                "placeholder:text-muted-foreground h-full min-w-24 flex-1 bg-transparent text-base outline-none md:text-sm [&::-webkit-search-cancel-button]:appearance-none",
+                                // The keys are on a filter then, and a blinking caret would say otherwise.
+                                search.selectedFilter !== null && "caret-transparent",
+                            ]}
+                            placeholder={search.filters.length === 0 ? $_("app.search.placeholder") : ""}
+                            aria-label={$_("app.search.placeholder")}
+                            {@attach closeOnEscape}
+                    />
+                </div>
+                {#if !search.isBlank}
+                    <button
+                            type="button"
+                            tabindex="-1"
+                            class="text-muted-foreground hover:text-foreground shrink-0 rounded-full"
+                            aria-label={$_("app.search.clear")}
+                            onmousedown={keepFocus}
+                            onclick={() => withPointer(() => search.clear())}
+                    >
+                        <XIcon class="size-4" />
+                    </button>
+                {/if}
             </div>
         </div>
 
         {#if !search.isBlank}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
+                    onmousedown={keepFocus}
                     class="bg-popover text-popover-foreground ring-foreground/10 mt-2 overflow-hidden rounded-3xl shadow-lg ring-1"
                     transition:fade|global={{duration: DURATION_MS / 2}}
             >
-                <EmailSearchResults id={resultsId} viewModel={search} onOpen={leave} />
+                <EmailSearchResults
+                        id={resultsId}
+                        viewModel={search}
+                        onOpen={leave}
+                        onAdd={(person, mode) => withPointer(() => search.add(person, mode))}
+                />
             </div>
         {/if}
     </div>

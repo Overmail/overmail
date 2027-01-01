@@ -7,31 +7,40 @@
     import {OvermailAvatar} from "$lib/components/avatar";
     import {cn, scrollIntoViewWithin} from "$lib/utils.js";
     import {emailPath} from "$lib/app/mails/emailPath";
+    import PersonOption from "$lib/app/search/PersonOption.svelte";
     import MatchedText from "$lib/app/search/MatchedText.svelte";
+    import type {PersonMode} from "$lib/app/search/peopleSearch";
+    import type {EmailParticipant} from "$lib/repository/EmailRepository.svelte";
     import type {EmailSearchViewModel} from "$lib/app/search/EmailSearchViewModel.svelte";
 
     let {
         id,
         viewModel,
         onOpen,
+        onAdd,
     }: {
         id: string;
         viewModel: EmailSearchViewModel;
         /** A result was followed; the link itself does the navigating. */
         onOpen: () => void;
+        onAdd: (person: EmailParticipant, mode: PersonMode) => void;
     } = $props();
 
     let list: HTMLElement | undefined = $state();
 
     $effect(() => {
-        const item = list?.children[viewModel.highlighted];
-        if (list && item instanceof HTMLElement) scrollIntoViewWithin(item, list);
+        const item = document.getElementById(`${id}-${viewModel.highlighted}`);
+        if (list && item) scrollIntoViewWithin(item, list);
     });
 
     const day = $derived(new Intl.DateTimeFormat($locale ?? undefined, {dateStyle: "medium"}));
 </script>
 
-{#if viewModel.results.length === 0}
+<!--
+  Only the mails can be missing: the people are an offer, and no name in a search is the usual
+  case. While there are some, "no mails" would be said too early of a name that is half typed.
+-->
+{#snippet status()}
     <p class="text-muted-foreground px-4 py-3 text-sm" role="status">
         {#if viewModel.failed}
             {$_("app.search.failed")}
@@ -41,7 +50,7 @@
             {$_("app.search.empty")}
         {/if}
     </p>
-{/if}
+{/snippet}
 
 <div
         bind:this={list}
@@ -49,9 +58,29 @@
         role="listbox"
         aria-label={$_("app.search.results")}
         aria-busy={viewModel.isSearching}
-        class={cn("max-h-[min(32rem,70svh)] overflow-y-auto", viewModel.results.length > 0 && "p-1")}
+        class={cn("max-h-[min(32rem,70svh)] overflow-y-auto", viewModel.options.length > 0 && "p-1")}
 >
-    {#each viewModel.results as email, index (email.id)}
+    {#if viewModel.people.length > 0}
+        <div role="group" aria-label={$_("app.search.people")}>
+            <div class="text-muted-foreground px-3 pt-1.5 pb-1 text-xs" aria-hidden="true">{$_("app.search.people")}</div>
+            {#each viewModel.people as person, index (person.id)}
+                <PersonOption
+                        id="{id}-{index}"
+                        {person}
+                        mode={viewModel.mode}
+                        highlighted={index === viewModel.highlighted}
+                        onHighlight={() => viewModel.highlight(viewModel.options[index])}
+                        onAdd={(mode) => onAdd(person, mode)}
+                />
+            {/each}
+        </div>
+        {#if viewModel.results.length > 0}
+            <div class="text-muted-foreground px-3 pt-2.5 pb-1 text-xs" aria-hidden="true">{$_("app.search.emails")}</div>
+        {/if}
+    {/if}
+
+    {#each viewModel.results as email, position (email.id)}
+        {@const index = viewModel.people.length + position}
         <!-- A link, so it opens in a new tab the way links do. Out of the tab order: the arrow
              keys walk the list, and the input keeps the focus. -->
         <a
@@ -64,8 +93,7 @@
                     "flex items-start gap-3 rounded-2xl px-3 py-2 text-sm",
                     index === viewModel.highlighted && "bg-accent",
                 )}
-                onpointermove={() => (viewModel.highlighted = index)}
-                onmousedown={(event) => event.preventDefault()}
+                onpointermove={() => viewModel.highlight(viewModel.options[index])}
                 onclick={(event) => {
                     if (!event.metaKey && !event.ctrlKey && !event.shiftKey) onOpen();
                 }}
@@ -100,3 +128,7 @@
         </a>
     {/each}
 </div>
+
+{#if viewModel.results.length === 0 && (viewModel.failed || viewModel.people.length === 0)}
+    {@render status()}
+{/if}

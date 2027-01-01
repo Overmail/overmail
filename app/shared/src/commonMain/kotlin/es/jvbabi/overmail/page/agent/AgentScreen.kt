@@ -55,6 +55,7 @@ import com.phosphor.icons.regular.ArrowDown
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import es.jvbabi.overmail.domain.model.AiChatMessage
+import es.jvbabi.overmail.domain.model.AiPrompt
 import es.jvbabi.overmail.openUrl
 import es.jvbabi.overmail.page.LocalBottomNavBarHeight
 import es.jvbabi.overmail.page.agent.components.AssistantMessage
@@ -90,7 +91,7 @@ import kotlin.uuid.Uuid
  */
 @Composable
 fun AgentScreen(
-    ask: String? = null,
+    ask: AiPrompt? = null,
     onAsked: () -> Unit = {},
     newChat: Boolean = false,
     onNewChatOpened: () -> Unit = {},
@@ -211,7 +212,7 @@ private fun AgentContent(
     Box(Modifier.fillMaxSize().background(colors.background)) {
         if (state.isEmpty) {
             EmptyChat(
-                onAsk = { onEvent(AgentEvent.Ask(it)) },
+                onAsk = { onEvent(AgentEvent.Ask(AiPrompt(it))) },
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(top = topBarHeight, bottom = bottomHeight),

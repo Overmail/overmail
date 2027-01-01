@@ -4,6 +4,7 @@ import es.jvbabi.overmail.domain.model.AiAnswerEvent
 import es.jvbabi.overmail.domain.model.AiChat
 import es.jvbabi.overmail.domain.model.AiChatMessage
 import es.jvbabi.overmail.domain.model.AiChatSent
+import es.jvbabi.overmail.domain.model.AiPrompt
 import es.jvbabi.overmail.domain.model.OvermailAccount
 import kotlinx.coroutines.flow.Flow
 import kotlin.uuid.Uuid
@@ -19,8 +20,8 @@ interface AiChatRepository {
     /** Every message of [chatId], oldest first. */
     suspend fun getMessages(chatId: Uuid, user: OvermailAccount): Result<List<AiChatMessage>>
 
-    /** Asks [text] in [chatId], or in a new chat when it is null. */
-    suspend fun send(chatId: Uuid?, text: String, user: OvermailAccount): Result<AiChatSent>
+    /** Asks [prompt] in [chatId], or in a new chat when it is null. */
+    suspend fun send(chatId: Uuid?, prompt: AiPrompt, user: OvermailAccount): Result<AiChatSent>
 
     /**
      * Writes the answer [messageId] anew. The old one is dropped on the server, and the message is

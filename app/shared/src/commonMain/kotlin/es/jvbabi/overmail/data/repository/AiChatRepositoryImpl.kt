@@ -9,6 +9,7 @@ import es.jvbabi.overmail.domain.model.AiAnswerEvent
 import es.jvbabi.overmail.domain.model.AiChat
 import es.jvbabi.overmail.domain.model.AiChatMessage
 import es.jvbabi.overmail.domain.model.AiChatSent
+import es.jvbabi.overmail.domain.model.AiPrompt
 import es.jvbabi.overmail.domain.model.OvermailAccount
 import es.jvbabi.overmail.domain.repository.AiChatRepository
 import io.ktor.client.HttpClient
@@ -102,7 +103,7 @@ class AiChatRepositoryImpl(
         json.decodeFromString<ApiChatHistoryResponse>(response.body<String>()).messages.map { it.toModel() }
     }
 
-    override suspend fun send(chatId: Uuid?, text: String, user: OvermailAccount): Result<AiChatSent> = safeRequest {
+    override suspend fun send(chatId: Uuid?, prompt: AiPrompt, user: OvermailAccount): Result<AiChatSent> = safeRequest {
         val response = httpClient.post(URLBuilder(user.homeserver).apply {
             appendPathSegments("api", "webapp", "ai", "chat")
         }.build()) {
@@ -113,7 +114,17 @@ class AiChatRepositoryImpl(
                     chatId = chatId,
                     prompt = ApiChatMessageRequest.Prompt(
                         mode = "normal",
-                        segments = listOf(ApiChatMessageRequest.Segment(type = "text", content = text)),
+                        segments = prompt.segments.map { segment ->
+                            when (segment) {
+                                is AiPrompt.Segment.Text -> ApiChatMessageRequest.Segment.Text(segment.text)
+                                is AiPrompt.Segment.Person -> ApiChatMessageRequest.Segment.Sender(segment.participant.id)
+                                is AiPrompt.Segment.Label -> ApiChatMessageRequest.Segment.Label(segment.label.id)
+                            }
+                        },
+                        purpose = when (prompt.purpose) {
+                            AiPrompt.Purpose.Search -> "search"
+                            null -> null
+                        },
                     ),
                 )
             )
@@ -261,13 +272,24 @@ private data class ApiChatMessageRequest(
     data class Prompt(
         @SerialName("type") val mode: String,
         @SerialName("segments") val segments: List<Segment>,
+        // Left out of the request without one, which a server that does not know it needs.
+        @SerialName("purpose") val purpose: String? = null,
     )
 
     @Serializable
-    data class Segment(
-        @SerialName("type") val type: String,
-        @SerialName("content") val content: String,
-    )
+    sealed class Segment {
+        @Serializable
+        @SerialName("text")
+        data class Text(@SerialName("content") val content: String) : Segment()
+
+        @Serializable
+        @SerialName("sender")
+        data class Sender(@SerialName("id") val id: Uuid) : Segment()
+
+        @Serializable
+        @SerialName("label")
+        data class Label(@SerialName("id") val id: Uuid) : Segment()
+    }
 }
 
 @Serializable

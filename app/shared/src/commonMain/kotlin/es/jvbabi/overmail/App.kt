@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
+import es.jvbabi.overmail.domain.model.AiPrompt
 import es.jvbabi.overmail.domain.model.DeviceInfo
 import es.jvbabi.overmail.domain.repository.AccountRepository
 import es.jvbabi.overmail.page.Screen
@@ -247,7 +248,7 @@ fun App() {
             // A stack worked through leads on to the archive, in the list.
             var openListArchive by remember { mutableStateOf(false) }
             // Asked from the search: sent as a new chat once the agent's tab is there.
-            var agentQuestion by remember { mutableStateOf<String?>(null) }
+            var agentQuestion by remember { mutableStateOf<AiPrompt?>(null) }
             // The agent tab tapped again while it is open: a new question is what is wanted next.
             var newAgentChat by remember { mutableStateOf(false) }
             val bottomNavBarPadding = BOTTOM_NAV_BAR_MARGIN + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
@@ -298,8 +299,8 @@ fun App() {
                                                 openArchive = openListArchive,
                                                 onArchiveOpened = { openListArchive = false },
                                                 onOpenEmail = { backstack.add(Screen.Email(it)) },
-                                                onAskAgent = { question ->
-                                                    agentQuestion = question
+                                                onAskAgent = { prompt ->
+                                                    agentQuestion = prompt
                                                     backstack.removeAll { it is Screen.Tab && it != Screen.Stack }
                                                     backstack.add(Screen.Agent)
                                                 },

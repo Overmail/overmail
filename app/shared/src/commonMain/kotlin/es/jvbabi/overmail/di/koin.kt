@@ -18,6 +18,7 @@ import es.jvbabi.overmail.data.repository.FileRepositoryImpl
 import es.jvbabi.overmail.data.repository.LabelsRepositoryImpl
 import es.jvbabi.overmail.data.repository.ImapAccountsRepositoryImpl
 import es.jvbabi.overmail.data.repository.ParticipantsRepositoryImpl
+import es.jvbabi.overmail.data.repository.SearchRepositoryImpl
 import es.jvbabi.overmail.data.repository.SharesRepositoryImpl
 import es.jvbabi.overmail.data.repository.KeyValueRepositoryImpl
 import es.jvbabi.overmail.domain.intent.AppIntents
@@ -28,6 +29,7 @@ import es.jvbabi.overmail.domain.repository.FileRepository
 import es.jvbabi.overmail.domain.repository.LabelsRepository
 import es.jvbabi.overmail.domain.repository.ImapAccountsRepository
 import es.jvbabi.overmail.domain.repository.ParticipantsRepository
+import es.jvbabi.overmail.domain.repository.SearchRepository
 import es.jvbabi.overmail.domain.repository.SharesRepository
 import es.jvbabi.overmail.domain.repository.KeyValueRepository
 import es.jvbabi.overmail.domain.usecase.account.GetCurrentAccountUseCase
@@ -178,6 +180,7 @@ fun initKoin(appDeclaration: KoinAppDeclaration = {}) = startKoin {
         singleOf(::ImapAccountsRepositoryImpl) bind ImapAccountsRepository::class
         singleOf(::EmailsRepositoryImpl) bind EmailsRepository::class
         single<FileRepository> { FileRepositoryImpl() }
+        singleOf(::SearchRepositoryImpl) bind SearchRepository::class
         singleOf(::AiChatRepositoryImpl) bind AiChatRepository::class
         singleOf(::SharesRepositoryImpl) bind SharesRepository::class
 

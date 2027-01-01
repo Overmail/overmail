@@ -6,6 +6,7 @@ import co.touchlab.kermit.Logger
 import es.jvbabi.overmail.domain.model.AiAnswerEvent
 import es.jvbabi.overmail.domain.model.AiChat
 import es.jvbabi.overmail.domain.model.AiChatMessage
+import es.jvbabi.overmail.domain.model.AiPrompt
 import es.jvbabi.overmail.domain.model.OvermailAccount
 import es.jvbabi.overmail.domain.model.Participant
 import es.jvbabi.overmail.page.agent.markdown.EntityKind
@@ -151,14 +152,13 @@ class AgentViewModel(
             AgentEvent.Send -> {
                 val text = state.value.input.trim()
                 if (text.isEmpty()) return
-                send(state.value.currentChatId, text, fromInput = true)
+                send(state.value.currentChatId, AiPrompt(text), fromInput = true)
             }
             is AgentEvent.Retry -> retry(event.messageId)
             // Asked from somewhere else, the search for instance: a question of its own.
             is AgentEvent.Ask -> {
-                if (event.text.isBlank()) return
                 openChat(null)
-                send(null, event.text.trim(), fromInput = false)
+                send(null, event.prompt, fromInput = false)
             }
         }
     }
@@ -170,24 +170,24 @@ class AgentViewModel(
     }
 
     /**
-     * Sends [text] into [chatId]. It shows up as asked right away, see [AgentState.pendingQuestion],
+     * Sends [prompt] into [chatId]. It shows up as asked right away, see [AgentState.pendingQuestion],
      * and the prompt is emptied with it; a question that did not get through goes back into the
      * prompt it came from, [fromInput].
      */
-    private fun send(chatId: Uuid?, text: String, fromInput: Boolean) {
+    private fun send(chatId: Uuid?, prompt: AiPrompt, fromInput: Boolean) {
         val account = state.value.account ?: return
         if (state.value.isAnswering) return
 
         state.update {
             it.copy(
                 isSending = true,
-                pendingQuestion = text,
+                pendingQuestion = prompt.text,
                 input = if (fromInput) "" else it.input,
                 error = null,
             )
         }
         viewModelScope.launch {
-            aiChatRepository.send(chatId, text, account)
+            aiChatRepository.send(chatId, prompt, account)
                 .onSuccess { sent ->
                     chatJob?.cancel()
                     state.update { it.copy(currentChatId = sent.chatId, isSending = false) }
@@ -200,7 +200,7 @@ class AgentViewModel(
                         it.copy(
                             isSending = false,
                             pendingQuestion = null,
-                            input = if (fromInput && it.input.isEmpty()) text else it.input,
+                            input = if (fromInput && it.input.isEmpty()) prompt.text else it.input,
                             error = AgentError.Send,
                         )
                     }
@@ -321,6 +321,6 @@ sealed class AgentEvent {
     data class SelectChat(val chatId: Uuid) : AgentEvent()
     /** The answer [messageId], written anew. */
     data class Retry(val messageId: Uuid) : AgentEvent()
-    /** [text] as the first question of a new chat. */
-    data class Ask(val text: String) : AgentEvent()
+    /** [prompt] as the first question of a new chat. */
+    data class Ask(val prompt: AiPrompt) : AgentEvent()
 }

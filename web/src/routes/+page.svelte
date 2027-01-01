@@ -6,6 +6,7 @@
     import {useRepositories} from "$lib/repository/repositories";
     import {Button} from "$lib/components/ui/button";
     import {Skeleton} from "$lib/components/ui/skeleton";
+    import LockedInboxesBanner from "$lib/app/home/LockedInboxesBanner.svelte";
     import EmailGraph from "$lib/app/home/EmailGraph.svelte";
     import MailTable from "$lib/app/mails/MailTable.svelte";
     import type {ViewSettings} from "$lib/app/views/viewSettings";
@@ -263,6 +264,7 @@
     <!-- The greeting and the heatmap belong to the mailbox itself, not to a listing somebody put
          together: they are there on the inbox and nowhere else. -->
     {#if isInbox}
+        <LockedInboxesBanner/>
         <div
                 class="flex flex-row flex-wrap px-16 pt-16 pb-12 gap-x-16 gap-y-8"
                 transition:collapse={{duration: 260}}

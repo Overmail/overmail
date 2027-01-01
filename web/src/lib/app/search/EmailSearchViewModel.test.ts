@@ -1,22 +1,27 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {EmailSearchViewModel} from "./EmailSearchViewModel.svelte";
+import {subjectKey} from "./searchFilters";
 
 const ANNA = {id: "anna", name: "Anna Berg", address: "anna@x", avatar_url: null, avatar_padding: null};
 const BEN = {id: "ben", name: "Ben", address: "ben@x", avatar_url: null, avatar_padding: null};
 
+const UNI = {id: "uni", name: "Uni Kram", color: "#112233"};
+
 const realFetch = globalThis.fetch;
 /** What the server says; the mails asked for are kept in [asked]. */
-let people: {words: number; people: unknown[]};
+let people: {words: number; matches: unknown[]};
+let labels: {words: number; matches: unknown[]};
 let emails: {id: string}[];
 let asked: URLSearchParams[];
 
 beforeEach(() => {
-    people = {words: 0, people: []};
+    people = {words: 0, matches: []};
+    labels = {words: 0, matches: []};
     emails = [{id: "m1"}, {id: "m2"}];
     asked = [];
     globalThis.fetch = (async (url: string) => {
         const {pathname, searchParams} = new URL(url, "http://x");
-        if (pathname.endsWith("/people")) return Response.json(people);
+        if (pathname.endsWith("/suggestions")) return Response.json({people, labels});
         asked.push(searchParams);
         return Response.json({emails});
     }) as unknown as typeof fetch;
@@ -38,7 +43,7 @@ const press = (search: EmailSearchViewModel, key: string, {shiftKey = false, atS
 const option = (search: EmailSearchViewModel) => search.options[search.highlighted]?.key;
 
 test("people stand above the mails, and the best mail is what Enter opens", async () => {
-    people = {words: 1, people: [ANNA, BEN]};
+    people = {words: 1, matches: [ANNA, BEN]};
     const search = await typed("plan an");
 
     expect(search.options.map((o) => o.key)).toEqual(["person-anna", "person-ben", "email-m1", "email-m2"]);
@@ -50,7 +55,7 @@ test("people stand above the mails, and the best mail is what Enter opens", asyn
 });
 
 test("Tab walks the modes of a highlighted person, and Enter takes them in", async () => {
-    people = {words: 2, people: [ANNA]};
+    people = {words: 2, matches: [ANNA]};
     const search = await typed("plan anna berg");
     // On a mail Tab is the browser's.
     expect(press(search, "Tab")).toBe(false);
@@ -64,7 +69,8 @@ test("Tab walks the modes of a highlighted person, and Enter takes them in", asy
     expect(search.mode).toBe("to");
 
     expect(press(search, "Enter")).toBe(true);
-    expect(search.filters.map(({person, mode}) => [person.id, mode])).toEqual([["anna", "to"]]);
+    expect(search.filters.length).toBe(1);
+    expect(search.filters[0]).toMatchObject({person: {id: "anna"}, mode: "to"});
     // The name is the filter now, the rest is still searched for.
     expect(search.query).toBe("plan ");
     await settled();
@@ -73,18 +79,18 @@ test("Tab walks the modes of a highlighted person, and Enter takes them in", asy
 });
 
 test("a prefix highlights the person, sets the mode and goes along with the name", async () => {
-    people = {words: 1, people: [ANNA]};
+    people = {words: 1, matches: [ANNA]};
     const search = await typed("plan von:an");
 
     expect(option(search)).toBe("person-anna");
     expect(search.mode).toBe("from");
     press(search, "Enter");
     expect(search.query).toBe("plan ");
-    expect(search.filters[0].mode).toBe("from");
+    expect(search.filters[0]).toMatchObject({mode: "from"});
 });
 
 test("a word behind a name that is done does not belong to the prefix", async () => {
-    people = {words: 1, people: [BEN]};
+    people = {words: 1, matches: [BEN]};
     const search = await typed("von:anna plan ben");
 
     expect(search.mode).toBe("with");
@@ -93,7 +99,7 @@ test("a word behind a name that is done does not belong to the prefix", async ()
 });
 
 test("text behind the caret stays when a person is taken in", async () => {
-    people = {words: 1, people: [ANNA]};
+    people = {words: 1, matches: [ANNA]};
     const search = new EmailSearchViewModel();
     search.edit("anna plan", 4);
     await settled();
@@ -103,7 +109,7 @@ test("text behind the caret stays when a person is taken in", async () => {
 });
 
 test("people found for a text that is gone are not offered", async () => {
-    people = {words: 1, people: [ANNA]};
+    people = {words: 1, matches: [ANNA]};
     const search = await typed("anna");
     expect(search.people.length).toBe(1);
 
@@ -114,13 +120,13 @@ test("people found for a text that is gone are not offered", async () => {
 test("Backspace at the beginning takes the last filter out, and only there", async () => {
     const search = new EmailSearchViewModel();
     search.filters = [
-        {person: {...ANNA, avatarUrl: null, avatarPadding: null}, mode: "from"},
-        {person: {...BEN, avatarUrl: null, avatarPadding: null}, mode: "to"},
+        {kind: "person", person: {...ANNA, avatarUrl: null, avatarPadding: null}, mode: "from"},
+        {kind: "person", person: {...BEN, avatarUrl: null, avatarPadding: null}, mode: "to"},
     ];
 
     expect(press(search, "Backspace")).toBe(false);
     expect(press(search, "Backspace", {atStart: true})).toBe(true);
-    expect(search.filters.map(({person}) => person.id)).toEqual(["anna"]);
+    expect(search.filters.map(subjectKey)).toEqual(["person-anna"]);
     press(search, "Backspace", {atStart: true});
     expect(press(search, "Backspace", {atStart: true})).toBe(false);
     await settled();
@@ -131,8 +137,8 @@ test("Backspace at the beginning takes the last filter out, and only there", asy
 test("the arrows walk the filters, where Tab and Delete change them", async () => {
     const search = new EmailSearchViewModel();
     search.filters = [
-        {person: {...ANNA, avatarUrl: null, avatarPadding: null}, mode: "from"},
-        {person: {...BEN, avatarUrl: null, avatarPadding: null}, mode: "to"},
+        {kind: "person", person: {...ANNA, avatarUrl: null, avatarPadding: null}, mode: "from"},
+        {kind: "person", person: {...BEN, avatarUrl: null, avatarPadding: null}, mode: "to"},
     ];
 
     press(search, "ArrowLeft", {atStart: true});
@@ -141,9 +147,9 @@ test("the arrows walk the filters, where Tab and Delete change them", async () =
     press(search, "ArrowLeft", {atStart: true});
     expect(search.selectedFilter).toBe(0);
     press(search, "Tab");
-    expect(search.filters[0].mode).toBe("to");
+    expect(search.filters[0]).toMatchObject({mode: "to"});
     press(search, "Delete");
-    expect(search.filters.map(({person}) => person.id)).toEqual(["ben"]);
+    expect(search.filters.map(subjectKey)).toEqual(["person-ben"]);
     expect(search.selectedFilter).toBe(0);
     press(search, "ArrowRight");
     expect(search.selectedFilter).toBeNull();
@@ -154,4 +160,47 @@ test("the arrows walk the filters, where Tab and Delete change them", async () =
     expect(press(search, "Escape")).toBe(false);
     await settled();
     expect(Object.fromEntries(asked.at(-1)!)).toEqual({query: "", to: "ben"});
+});
+
+test("labels stand between the people and the mails, and are taken in by their own words", async () => {
+    people = {words: 1, matches: [ANNA]};
+    labels = {words: 2, matches: [UNI]};
+    const search = await typed("plan uni kram");
+    expect(search.options.map((o) => o.key)).toEqual(["person-anna", "label-uni", "email-m1", "email-m2"]);
+
+    press(search, "ArrowUp");
+    expect(option(search)).toBe("label-uni");
+    // There is no mode to go to, and nowhere else either.
+    expect(press(search, "Tab")).toBe(true);
+    press(search, "Enter");
+
+    expect(search.filters).toEqual([{kind: "label", label: UNI}]);
+    expect(search.query).toBe("plan ");
+    await settled();
+    expect(Object.fromEntries(asked.at(-1)!)).toEqual({query: "plan", labels: "uni"});
+
+    press(search, "ArrowLeft", {atStart: true});
+    expect(press(search, "Tab")).toBe(true);
+    press(search, "Backspace");
+    expect(search.filters).toEqual([]);
+});
+
+test("behind a prefix only what it asks for is offered", async () => {
+    people = {words: 1, matches: [ANNA]};
+    labels = {words: 1, matches: [UNI]};
+
+    const byLabel = await typed("plan tag:un");
+    expect(byLabel.options.map((o) => o.key)).toEqual(["label-uni", "email-m1", "email-m2"]);
+    expect(option(byLabel)).toBe("label-uni");
+    press(byLabel, "Enter");
+    expect(byLabel.query).toBe("plan ");
+
+    const byPerson = await typed("von:an");
+    expect(byPerson.labels).toEqual([]);
+    expect(option(byPerson)).toBe("person-anna");
+
+    // Once the label is done, a name behind it is a name again.
+    const behind = await typed("tag:uni plan an");
+    expect(behind.people.length).toBe(1);
+    expect(behind.mode).toBe("with");
 });

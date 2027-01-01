@@ -7,10 +7,10 @@
     import {OvermailAvatar} from "$lib/components/avatar";
     import {cn, scrollIntoViewWithin} from "$lib/utils.js";
     import {emailPath} from "$lib/app/mails/emailPath";
+    import LabelOption from "$lib/app/search/LabelOption.svelte";
     import PersonOption from "$lib/app/search/PersonOption.svelte";
     import MatchedText from "$lib/app/search/MatchedText.svelte";
-    import type {PersonMode} from "$lib/app/search/peopleSearch";
-    import type {EmailParticipant} from "$lib/repository/EmailRepository.svelte";
+    import {subjectKey, type PersonMode, type SearchSubject} from "$lib/app/search/searchFilters";
     import type {EmailSearchViewModel} from "$lib/app/search/EmailSearchViewModel.svelte";
 
     let {
@@ -23,7 +23,7 @@
         viewModel: EmailSearchViewModel;
         /** A result was followed; the link itself does the navigating. */
         onOpen: () => void;
-        onAdd: (person: EmailParticipant, mode: PersonMode) => void;
+        onAdd: (subject: SearchSubject, mode?: PersonMode) => void;
     } = $props();
 
     let list: HTMLElement | undefined = $state();
@@ -33,11 +33,18 @@
         if (list && item) scrollIntoViewWithin(item, list);
     });
 
+    /** How many options stand above the mails. */
+    const suggested = $derived(viewModel.people.length + viewModel.labels.length);
+
     const day = $derived(new Intl.DateTimeFormat($locale ?? undefined, {dateStyle: "medium"}));
 </script>
 
+{#snippet heading(text: string)}
+    <div class="text-muted-foreground px-3 pt-2 pb-1 text-xs" aria-hidden="true">{text}</div>
+{/snippet}
+
 <!--
-  Only the mails can be missing: the people are an offer, and no name in a search is the usual
+  Only the mails can be missing: people and labels are an offer, and none in a search is the usual
   case. While there are some, "no mails" would be said too early of a name that is half typed.
 -->
 {#snippet status()}
@@ -62,25 +69,46 @@
 >
     {#if viewModel.people.length > 0}
         <div role="group" aria-label={$_("app.search.people")}>
-            <div class="text-muted-foreground px-3 pt-1.5 pb-1 text-xs" aria-hidden="true">{$_("app.search.people")}</div>
-            {#each viewModel.people as person, index (person.id)}
-                <PersonOption
-                        id="{id}-{index}"
-                        {person}
-                        mode={viewModel.mode}
-                        highlighted={index === viewModel.highlighted}
-                        onHighlight={() => viewModel.highlight(viewModel.options[index])}
-                        onAdd={(mode) => onAdd(person, mode)}
-                />
+            {@render heading($_("app.search.people"))}
+            {#each viewModel.people as subject, index (subjectKey(subject))}
+                {#if subject.kind === "person"}
+                    <PersonOption
+                            id="{id}-{index}"
+                            person={subject.person}
+                            mode={viewModel.mode}
+                            highlighted={index === viewModel.highlighted}
+                            onHighlight={() => viewModel.highlight(viewModel.options[index])}
+                            onAdd={(mode) => onAdd(subject, mode)}
+                    />
+                {/if}
             {/each}
         </div>
-        {#if viewModel.results.length > 0}
-            <div class="text-muted-foreground px-3 pt-2.5 pb-1 text-xs" aria-hidden="true">{$_("app.search.emails")}</div>
-        {/if}
+    {/if}
+
+    {#if viewModel.labels.length > 0}
+        <div role="group" aria-label={$_("app.search.labels")}>
+            {@render heading($_("app.search.labels"))}
+            {#each viewModel.labels as subject, position (subjectKey(subject))}
+                {@const index = viewModel.people.length + position}
+                {#if subject.kind === "label"}
+                    <LabelOption
+                            id="{id}-{index}"
+                            label={subject.label}
+                            highlighted={index === viewModel.highlighted}
+                            onHighlight={() => viewModel.highlight(viewModel.options[index])}
+                            onAdd={() => onAdd(subject)}
+                    />
+                {/if}
+            {/each}
+        </div>
+    {/if}
+
+    {#if suggested > 0 && viewModel.results.length > 0}
+        {@render heading($_("app.search.emails"))}
     {/if}
 
     {#each viewModel.results as email, position (email.id)}
-        {@const index = viewModel.people.length + position}
+        {@const index = suggested + position}
         <!-- A link, so it opens in a new tab the way links do. Out of the tab order: the arrow
              keys walk the list, and the input keeps the focus. -->
         <a
@@ -129,6 +157,6 @@
     {/each}
 </div>
 
-{#if viewModel.results.length === 0 && (viewModel.failed || viewModel.people.length === 0)}
+{#if viewModel.results.length === 0 && (viewModel.failed || suggested === 0)}
     {@render status()}
 {/if}

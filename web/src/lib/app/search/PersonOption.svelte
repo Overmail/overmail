@@ -7,7 +7,7 @@
     import {_} from "svelte-i18n";
     import {OvermailCircularAvatar} from "$lib/components/avatar";
     import {displayName} from "$lib/app/mails/participants";
-    import {PERSON_MODES, type PersonMode} from "$lib/app/search/peopleSearch";
+    import {PERSON_MODES, type PersonMode} from "$lib/app/search/searchFilters";
     import type {EmailParticipant} from "$lib/repository/EmailRepository.svelte";
 
     let {

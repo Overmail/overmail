@@ -16,9 +16,10 @@
       "failed": "Die Suche hat nicht geantwortet. Versuch es gleich noch einmal.",
       "without": "Ohne:",
       "people": "Personen",
+      "labels": "Labels",
       "emails": "Mails",
       "clear": "Suche leeren",
-      "removePerson": "{name} entfernen",
+      "removeFilter": "{name} entfernen",
       "changeMode": "{mode}: {name}. Ändern",
       "mode": {
         "with": "Alle",

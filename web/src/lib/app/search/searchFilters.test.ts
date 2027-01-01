@@ -1,20 +1,27 @@
 import {expect, test} from "bun:test";
-import {nextMode, personDraft, startOfLastWords} from "./peopleSearch";
+import {filterDraft, nextMode, startOfLastWords} from "./searchFilters";
 
 test("a prefix says what the person is, and the last one counts", () => {
-    expect(personDraft("von:anna")).toEqual({text: "anna", prefix: {mode: "from", start: 0}});
-    expect(personDraft("plan To: ben a")).toEqual({text: "ben a", prefix: {mode: "to", start: 5}});
-    expect(personDraft("von:anna an:b")).toEqual({text: "b", prefix: {mode: "to", start: 9}});
+    expect(filterDraft("von:anna")).toEqual({text: "anna", prefix: {kind: "person", mode: "from", start: 0}});
+    expect(filterDraft("plan To: ben a")).toEqual({text: "ben a", prefix: {kind: "person", mode: "to", start: 5}});
+    expect(filterDraft("von:anna an:b")).toEqual({text: "b", prefix: {kind: "person", mode: "to", start: 9}});
     // Nothing behind it yet is a question of its own: who is there?
-    expect(personDraft("an:")).toEqual({text: "", prefix: {mode: "to", start: 0}});
+    expect(filterDraft("an:")).toEqual({text: "", prefix: {kind: "person", mode: "to", start: 0}});
     // The end of another word is no prefix.
-    expect(personDraft("davon:anna")?.prefix).toBeNull();
+    expect(filterDraft("davon:anna")?.prefix).toBeNull();
+});
+
+test("a prefix can ask for a label", () => {
+    expect(filterDraft("plan tag:uni")).toEqual({text: "uni", prefix: {kind: "label", start: 5}});
+    expect(filterDraft("von:anna Label: uni kram")).toEqual({text: "uni kram", prefix: {kind: "label", start: 9}});
+    // "Montag:" ends like one.
+    expect(filterDraft("montag:uni")?.prefix).toBeNull();
 });
 
 test("without a prefix it takes two letters", () => {
-    expect(personDraft("plan an")).toEqual({text: "plan an", prefix: null});
-    expect(personDraft("plan a")).toBeNull();
-    expect(personDraft("  ")).toBeNull();
+    expect(filterDraft("plan an")).toEqual({text: "plan an", prefix: null});
+    expect(filterDraft("plan a")).toBeNull();
+    expect(filterDraft("  ")).toBeNull();
 });
 
 test("the last words are found by their number", () => {

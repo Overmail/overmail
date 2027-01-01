@@ -1,4 +1,4 @@
-import {PERSON_MODES, type PersonFilter} from "$lib/app/search/peopleSearch";
+import type {SearchFilter} from "$lib/app/search/searchFilters";
 
 /** A text with the stretches that were searched for; `end` is exclusive, to match String.slice. */
 export type MatchableText = {
@@ -25,18 +25,20 @@ export type EmailSearchResult = {
 };
 
 /**
- * The mails that answer [query] and are from and to [people], best first; the newest ones for an
+ * The mails that answer [query] and pass [filters], best first; the newest ones for an
  * empty query. Throws when the server does not answer.
  */
 export async function findEmails(
     query: string,
-    people: PersonFilter[] = [],
+    filters: SearchFilter[] = [],
     signal?: AbortSignal,
 ): Promise<EmailSearchResult[]> {
     const parameters = new URLSearchParams({query});
-    for (const mode of PERSON_MODES) {
-        const ids = people.filter((filter) => filter.mode === mode).map((filter) => filter.person.id);
-        if (ids.length > 0) parameters.set(mode, ids.join(","));
+    // One parameter per mode of a person and one for the labels, each a list of ids.
+    for (const filter of filters) {
+        const [name, id] = filter.kind === "person" ? [filter.mode, filter.person.id] : ["labels", filter.label.id];
+        const ids = parameters.get(name);
+        parameters.set(name, ids === null ? id : `${ids},${id}`);
     }
 
     const response = await fetch(`/api/emails/search?${parameters}`, {signal});

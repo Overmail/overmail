@@ -1,41 +1,46 @@
 import {findEmails, type EmailSearchResult} from "$lib/app/search/emailSearch";
 import {
-    findPeople,
+    NO_SUGGESTIONS,
+    filterDraft,
+    findSuggestions,
     nextMode,
-    personDraft,
     startOfLastWords,
-    type PersonFilter,
+    subjectKey,
+    type FilterPrefix,
     type PersonMode,
-} from "$lib/app/search/peopleSearch";
-import type {EmailParticipant} from "$lib/repository/EmailRepository.svelte";
+    type SearchFilter,
+    type SearchSubject,
+    type Suggested,
+    type Suggestions,
+} from "$lib/app/search/searchFilters";
 
 /** How long the typing has to pause before it is searched for. */
 const DEBOUNCE_MS = 150;
 
-/** One line of what is offered: a person to narrow the search down to, or a mail. */
+/** One line of what is offered: something to narrow the search down to, or a mail. */
 export type SearchOption =
-    | {kind: "person"; key: string; person: EmailParticipant}
+    | {kind: "filter"; key: string; subject: SearchSubject}
     | {kind: "email"; key: string; email: EmailSearchResult};
 
 /**
- * The header's search: people as filters, text behind them, and what the two find.
+ * The header's search: people and labels as filters, text behind them, and what the two find.
  *
  * Everything the keyboard does is in here and the component only hands the keys over. The focus
  * never leaves the input -- [selectedFilter] is a filter the keys are about, not one in focus.
  */
 export class EmailSearchViewModel {
-    filters: PersonFilter[] = $state([]);
+    filters: SearchFilter[] = $state([]);
     query = $state("");
-    /** Where in [query] the caret is; what stands in front of it is what people are looked for with. */
+    /** Where in [query] the caret is; what stands in front of it is what filters are looked for with. */
     caret = $state(0);
 
     /** The filter the arrow keys are on, null while they are in the text. */
     selectedFilter: number | null = $state(null);
 
     results: EmailSearchResult[] = $state([]);
-    private foundPeople: EmailParticipant[] = $state([]);
-    /** What [foundPeople] were found by: the text in front of the caret, and how many of its last words. */
-    private foundBy: {before: string; words: number} | null = $state(null);
+    private found: Suggestions = $state(NO_SUGGESTIONS);
+    /** The text in front of the caret that [found] is about, null before the first answer. */
+    private foundBy: string | null = $state(null);
 
     /** The mode picked for the person about to be added, null while the prefix or the default decides. */
     private pickedMode: PersonMode | null = $state(null);
@@ -49,56 +54,72 @@ export class EmailSearchViewModel {
 
     private timer: ReturnType<typeof setTimeout> | undefined;
     private emailRequest: AbortController | undefined;
-    private peopleRequest: AbortController | undefined;
+    private suggestionsRequest: AbortController | undefined;
 
     readonly isBlank = $derived(this.query.trim() === "" && this.filters.length === 0);
 
     private readonly before = $derived(this.query.slice(0, this.caret));
-    private readonly draft = $derived(personDraft(this.before));
+    private readonly draft = $derived(filterDraft(this.before));
 
     /** Identifies a search, to tell an answer to this one from an answer to the one before. */
     private readonly asked = $derived(
-        JSON.stringify([this.query.trim(), this.filters.map(({person, mode}) => [person.id, mode])]),
+        JSON.stringify([this.query.trim(), this.filters.map((filter) => [subjectKey(filter), filter.kind === "person" ? filter.mode : null])]),
     );
 
     /** Whether what is shown is still about something typed before. */
     readonly isSearching = $derived(!this.isBlank && !this.failed && this.answered !== this.asked);
 
     /**
-     * Whom to offer. Only while the text in front of the caret is the one they were found by:
-     * adding one takes those words out of it.
+     * Whom to offer, and which labels. Only while the text in front of the caret is the one they
+     * were found by: adding one takes those words out of it.
      */
-    readonly people = $derived(
-        this.foundBy?.before === this.before && this.draft !== null ? this.foundPeople : [],
-    );
+    readonly people: SearchSubject[] = $derived(this.offered("person", this.found.people));
+    readonly labels: SearchSubject[] = $derived(this.offered("label", this.found.labels));
 
-    readonly mode: PersonMode = $derived(this.pickedMode ?? this.prefixOfPeople?.mode ?? "with");
+    readonly mode: PersonMode = $derived.by(() => {
+        const prefix = this.prefixOf(this.found.people);
+        return this.pickedMode ?? (prefix?.kind === "person" ? prefix.mode : "with");
+    });
 
     readonly options: SearchOption[] = $derived([
-        ...this.people.map((person) => ({kind: "person" as const, key: `person-${person.id}`, person})),
+        ...[...this.people, ...this.labels].map((subject) => ({
+            kind: "filter" as const,
+            key: subjectKey(subject),
+            subject,
+        })),
         ...this.results.map((email) => ({kind: "email" as const, key: `email-${email.id}`, email})),
     ]);
 
     /**
      * The option Enter takes. Until one was picked that is the best mail -- a name in a search is
-     * a word like any other -- but the first person where a prefix asks for one or there is
+     * a word like any other -- but the first filter where a prefix asks for one or there is
      * nothing else.
      */
     readonly highlighted: number = $derived.by(() => {
         const picked = this.options.findIndex((option) => option.key === this.pickedOption);
         if (picked !== -1) return picked;
         if (this.options.length === 0) return -1;
-        const firstEmail = this.people.length;
-        const wantsPerson = this.prefixOfPeople !== null || (this.results.length === 0 && !this.isSearching);
-        return this.people.length > 0 && wantsPerson ? 0 : firstEmail < this.options.length ? firstEmail : -1;
+        const firstEmail = this.people.length + this.labels.length;
+        const isAskedFor =
+            (this.people.length > 0 && this.prefixOf(this.found.people) !== null) ||
+            (this.labels.length > 0 && this.prefixOf(this.found.labels) !== null);
+        const isAlone = this.results.length === 0 && !this.isSearching;
+        if (firstEmail > 0 && (isAskedFor || isAlone)) return 0;
+        return firstEmail < this.options.length ? firstEmail : -1;
     });
 
-    /** The prefix, if the people are all of what stands behind it: in `von:anna invoice ben`, Ben is no sender. */
-    private get prefixOfPeople() {
-        const {draft, foundBy} = this;
-        if (!draft?.prefix || !foundBy) return null;
-        const words = draft.text.split(/\s+/).filter((word) => word !== "").length;
-        return words === foundBy.words ? draft.prefix : null;
+    /** The prefix, if [found] is all of what stands behind it: in `von:anna invoice ben`, Ben is no sender. */
+    private prefixOf(found: Suggested): FilterPrefix | null {
+        if (!this.draft?.prefix) return null;
+        const words = this.draft.text.split(/\s+/).filter((word) => word !== "").length;
+        return words === found.words ? this.draft.prefix : null;
+    }
+
+    /** What of [found] to offer: nothing behind a prefix that asks for the other kind. */
+    private offered(kind: SearchSubject["kind"], found: Suggested): SearchSubject[] {
+        if (this.foundBy !== this.before || this.draft === null) return [];
+        const prefix = this.prefixOf(found);
+        return prefix === null || prefix.kind === kind ? found.subjects : [];
     }
 
     /** The text or the caret in it changed. */
@@ -116,19 +137,21 @@ export class EmailSearchViewModel {
         this.search();
     }
 
-    /** Takes [person] into the filters, in place of the words they were found by. */
-    add(person: EmailParticipant, mode: PersonMode = this.mode) {
+    /** Takes [subject] into the filters, in place of the words it was found by. */
+    add(subject: SearchSubject, mode: PersonMode = this.mode) {
+        const found = subject.kind === "person" ? this.found.people : this.found.labels;
         const end = this.before.length;
-        const start = this.prefixOfPeople?.start ?? startOfLastWords(this.before, this.foundBy?.words ?? 0);
+        const start = this.prefixOf(found)?.start ?? startOfLastWords(this.before, found.words);
         const rest = this.query.slice(0, start).trimEnd();
         const behind = this.query.slice(end).trimStart();
         // Somewhere to go on typing behind what was there before.
         this.query = rest === "" ? behind : `${rest} ${behind}`;
         this.caret = rest === "" ? 0 : rest.length + 1;
 
-        const known = this.filters.findIndex((filter) => filter.person.id === person.id);
-        if (known === -1) this.filters.push({person, mode});
-        else this.filters[known].mode = mode;
+        const filter: SearchFilter = subject.kind === "person" ? {...subject, mode} : subject;
+        const known = this.filters.findIndex((other) => subjectKey(other) === subjectKey(filter));
+        if (known === -1) this.filters.push(filter);
+        else this.filters[known] = filter;
 
         this.pickedMode = null;
         this.pickedOption = null;
@@ -157,8 +180,11 @@ export class EmailSearchViewModel {
         this.search();
     }
 
-    setMode(index: number, mode: PersonMode) {
-        this.filters[index].mode = mode;
+    /** Goes on to the next mode, or back. A label has none. */
+    changeMode(index: number, step: 1 | -1) {
+        const filter = this.filters[index];
+        if (filter.kind !== "person") return;
+        filter.mode = nextMode(filter.mode, step);
         this.pickedOption = null;
         this.search();
     }
@@ -190,14 +216,16 @@ export class EmailSearchViewModel {
 
         switch (key.key) {
             case "Tab":
-                if (option?.kind !== "person") return false;
+                if (option?.kind !== "filter") return false;
+                // A label has no modes, but leaving the search from in here would be a surprise.
+                if (option.subject.kind === "label") return true;
                 // Picked with it, or the mode would stay with whoever is the default next.
                 this.pickedOption = option.key;
                 this.pickedMode = nextMode(this.mode, key.shiftKey ? -1 : 1);
                 return true;
             case "Enter":
-                if (option?.kind !== "person") return false;
-                this.add(option.person);
+                if (option?.kind !== "filter") return false;
+                this.add(option.subject);
                 return true;
             case "ArrowLeft":
                 if (!key.atStart || key.shiftKey || this.filters.length === 0) return false;
@@ -228,7 +256,7 @@ export class EmailSearchViewModel {
                 this.selectedFilter = null;
                 return false;
             case "Tab":
-                this.setMode(index, nextMode(this.filters[index].mode, key.shiftKey ? -1 : 1));
+                this.changeMode(index, key.shiftKey ? -1 : 1);
                 return true;
             case "Backspace":
             case "Delete":
@@ -247,7 +275,7 @@ export class EmailSearchViewModel {
     /** Searches for what stands there now. The old results stay until the new ones are there. */
     private search() {
         clearTimeout(this.timer);
-        this.peopleRequest?.abort();
+        this.suggestionsRequest?.abort();
         if (this.answered !== this.asked) this.emailRequest?.abort();
         this.failed = false;
 
@@ -256,7 +284,7 @@ export class EmailSearchViewModel {
             this.answered = null;
         }
         this.timer = setTimeout(() => {
-            void this.askForPeople();
+            void this.askForSuggestions();
             if (!this.isBlank && this.answered !== this.asked) void this.askForEmails();
         }, DEBOUNCE_MS);
     }
@@ -276,14 +304,14 @@ export class EmailSearchViewModel {
         }
     }
 
-    private async askForPeople() {
+    private async askForSuggestions() {
         const {draft, before} = this;
-        if (draft === null || this.foundBy?.before === before) return;
+        if (draft === null || this.foundBy === before) return;
 
-        const request = (this.peopleRequest = new AbortController());
-        const found = await findPeople(draft.text, request.signal).catch(() => ({words: 0, people: []}));
+        const request = (this.suggestionsRequest = new AbortController());
+        const found = await findSuggestions(draft.text, request.signal).catch(() => NO_SUGGESTIONS);
         if (request.signal.aborted) return;
-        this.foundPeople = found.people;
-        this.foundBy = {before, words: found.words};
+        this.found = found;
+        this.foundBy = before;
     }
 }

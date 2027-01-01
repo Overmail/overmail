@@ -8,8 +8,8 @@
     import {_} from "svelte-i18n";
     import {emailPath} from "$lib/app/mails/emailPath";
     import EmailSearchResults from "$lib/app/search/EmailSearchResults.svelte";
-    import PersonFilterChip from "$lib/app/search/PersonFilterChip.svelte";
-    import {nextMode} from "$lib/app/search/peopleSearch";
+    import SearchFilterChip from "$lib/app/search/SearchFilterChip.svelte";
+    import {subjectKey} from "$lib/app/search/searchFilters";
     import {EmailSearchViewModel} from "$lib/app/search/EmailSearchViewModel.svelte";
 
     const DURATION_MS = 200;
@@ -214,8 +214,8 @@
         onclick={show}
 >
     <MagnifyingGlassIcon class="size-4 shrink-0" />
-    {#each search.filters as filter (filter.person.id)}
-        <PersonFilterChip {filter} />
+    {#each search.filters as filter (subjectKey(filter))}
+        <SearchFilterChip {filter} />
     {/each}
     <span class={["truncate", search.query && "text-foreground"]}>{search.query || (search.filters.length === 0 ? $_("app.search.placeholder") : "")}</span>
 </button>
@@ -248,13 +248,13 @@
                         class="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
                         onmousedown={keepFocus}
                 >
-                    {#each search.filters as filter, index (filter.person.id)}
-                        <PersonFilterChip
+                    {#each search.filters as filter, index (subjectKey(filter))}
+                        <SearchFilterChip
                                 id="{resultsId}-filter-{index}"
                                 {filter}
                                 selected={index === search.selectedFilter}
                                 onSelect={() => withPointer(() => (search.selectedFilter = index))}
-                                onNextMode={() => withPointer(() => search.setMode(index, nextMode(filter.mode, 1)))}
+                                onNextMode={() => withPointer(() => search.changeMode(index, 1))}
                                 onRemove={() => withPointer(() => search.remove(index))}
                         />
                     {/each}
@@ -311,7 +311,7 @@
                         id={resultsId}
                         viewModel={search}
                         onOpen={leave}
-                        onAdd={(person, mode) => withPointer(() => search.add(person, mode))}
+                        onAdd={(subject, mode) => withPointer(() => search.add(subject, mode))}
                 />
             </div>
         {/if}

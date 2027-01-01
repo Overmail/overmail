@@ -60,6 +60,11 @@ modules are entry points and nothing else.
 - **A session the server refuses signs the account out** (`onSessionRefused`, installed on the
   app's client in `di/koin.kt`): a 401 of the server's own deletes the account with that token, its
   cache goes with it, and `App.kt` shows the onboarding once none is left.
+- **The search of the list is the server's** (`page/home/components/search/`, `SearchRepository`, see
+  [Search](#search)): while there is one, its results take the place of the list, best match first.
+  The rows are drawn from the answer alone; the mails behind them are loaded for what changes.
+  Only when the server does not answer are the mails on the device searched, with `TextSearch`, and
+  the results say so.
 - **The in-app updater is Android-only** (`androidMain`, wired in `platformModule()`): it compares
   `CURRENT_VERSION` against the latest GitHub release, shows the release changelogs and
   downloads/installs the matching per-ABI APK. It relies on the release tags and asset names

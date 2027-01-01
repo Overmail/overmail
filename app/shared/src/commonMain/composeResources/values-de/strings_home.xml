@@ -113,8 +113,14 @@
 
     <string name="home_search_placeholder">Mails, Personen und Labels durchsuchen</string>
     <string name="home_search_reset">Suche zurücksetzen</string>
-    <string name="home_search_people">Personen</string>
-    <string name="home_search_ai_title">Overmail AI fragen</string>
-    <string name="home_search_ai_example">z.B. „Finde alle Mails zum Thema Mietvertrag“</string>
-    <string name="home_search_ai_query">„%1$s“</string>
+    <string name="home_search_ai_title">Mit Overmail AI suchen</string>
+    <string name="home_search_mode_either">Von oder an</string>
+    <string name="home_search_person_mode">Ändern, wie nach %1$s gesucht wird</string>
+    <string name="home_search_remove_filter">%1$s entfernen</string>
+    <string name="home_search_empty">Keine Mails gefunden.</string>
+    <string name="home_search_without">Ohne:</string>
+    <string name="home_search_limit">Das sind die %1$d besten Treffer. Ein weiteres Wort grenzt sie ein.</string>
+    <string name="home_search_offline">Der Server ist nicht erreichbar. Das sind nur Mails auf diesem Gerät, gesucht in Betreff und Textanfang.</string>
+    <string name="home_search_retry">Erneut versuchen</string>
+    <string name="home_search_prompt_lead">Suche in meinen Mails</string>
 </resources>

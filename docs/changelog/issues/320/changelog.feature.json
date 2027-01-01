@@ -1,0 +1,10 @@
+{
+  "title": "A search that finds your mail",
+  "description": "Search now looks through everything in your mail: subject, people, attachments, text and date, typos included. The best matches come first, and you see why each one was found. Tap a suggested person or label to narrow the search down, or hand it over to Overmail AI. Without a connection, the app searches the mail on your phone.",
+  "localized": {
+    "de": {
+      "title": "Eine Suche, die deine E-Mails findet",
+      "description": "Die Suche durchsucht jetzt alles in deinen E-Mails: Betreff, Personen, Anhänge, Text und Datum, auch mit Tippfehlern. Die besten Treffer stehen oben, und du siehst, warum eine E-Mail gefunden wurde. Tippe auf eine vorgeschlagene Person oder ein Label, um die Suche einzugrenzen, oder übergib sie an Overmail AI. Ohne Verbindung durchsucht die App die E-Mails auf deinem Handy."
+    }
+  }
+}

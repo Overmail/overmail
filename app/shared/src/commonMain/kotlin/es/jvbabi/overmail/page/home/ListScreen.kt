@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -22,8 +23,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import es.jvbabi.overmail.domain.model.AiPrompt
+import es.jvbabi.overmail.domain.model.PersonMode
 import es.jvbabi.overmail.domain.model.ViewState
 import es.jvbabi.overmail.domain.repository.ViewResult
 import es.jvbabi.overmail.page.LocalBottomNavBarHeight
@@ -35,7 +41,12 @@ import es.jvbabi.overmail.page.home.components.list.*
 import es.jvbabi.overmail.page.home.components.search.ActiveSearchFilters
 import es.jvbabi.overmail.page.home.components.search.SearchEvent
 import es.jvbabi.overmail.page.home.components.search.SearchState
-import es.jvbabi.overmail.page.home.components.search.SearchSuggestions
+import es.jvbabi.overmail.page.home.components.search.PREVIEW_SEARCH
+import es.jvbabi.overmail.page.home.components.search.SearchPromptTexts
+import es.jvbabi.overmail.page.home.components.search.SearchResultsList
+import es.jvbabi.overmail.page.home.components.search.SearchSuggestionRow
+import es.jvbabi.overmail.page.home.components.search.displayName
+import es.jvbabi.overmail.page.home.components.search.searchPrompt
 import es.jvbabi.overmail.page.home.components.search.SearchViewModel
 import es.jvbabi.overmail.page.home.components.stack.StackCardBody
 import es.jvbabi.overmail.ui.lift.LiftState
@@ -51,7 +62,9 @@ import kotlinx.coroutines.flow.filter
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import overmail.app.shared.generated.resources.Res
+import overmail.app.shared.generated.resources.home_filter_labels
 import overmail.app.shared.generated.resources.home_search_placeholder
+import overmail.app.shared.generated.resources.home_search_prompt_lead
 import overmail.app.shared.generated.resources.home_search_reset
 import com.phosphor.icons.PhIcons
 import com.phosphor.icons.regular.X
@@ -72,7 +85,7 @@ fun ListScreen(
     openArchive: Boolean = false,
     onArchiveOpened: () -> Unit = {},
     onOpenEmail: (Uuid) -> Unit = {},
-    onAskAgent: (String) -> Unit = {},
+    onAskAgent: (AiPrompt) -> Unit = {},
 ) {
     val homeViewModel = koinViewModel<HomeViewModel>()
     val homeState by homeViewModel.state.collectAsStateWithLifecycle()
@@ -85,17 +98,10 @@ fun ListScreen(
     val searchViewModel = koinViewModel<SearchViewModel>()
     val searchState by searchViewModel.state.collectAsStateWithLifecycle()
 
-    // The search builds the filter now: what it picked and what is typed narrow the listing.
-    val searchFilter = SearchFilter(
-        labels = searchState.activeLabels.map { it.id },
-        sentBy = searchState.activeSentBy.map { it.id },
-        sentTo = searchState.activeSentTo.map { it.id },
-        query = searchState.query,
-    )
-    LaunchedEffect(searchFilter) { viewViewModel.onEvent(ViewEvent.SetSearchFilter(searchFilter)) }
-
     LaunchedEffect(openArchive) {
         if (!openArchive) return@LaunchedEffect
+        // A search left open would be all there is to see of it.
+        searchViewModel.onEvent(SearchEvent.Reset)
         viewViewModel.onEvent(ViewEvent.SetViewState(ViewState.Archive))
         onArchiveOpened()
     }
@@ -135,7 +141,7 @@ private fun ListContent(
     focusSearch: Boolean = false,
     onSearchFocused: () -> Unit = {},
     onOpenEmail: (Uuid) -> Unit = {},
-    onAskAgent: (String) -> Unit = {},
+    onAskAgent: (AiPrompt) -> Unit = {},
     onSearchEvent: (event: SearchEvent) -> Unit,
 ) {
     val localDensity = LocalDensity.current
@@ -172,8 +178,9 @@ private fun ListContent(
         onSearchFocused()
     }
 
-    // While searching, the header makes room for the results.
     var isSearchFocused by remember { mutableStateOf(false) }
+    // While searching, the header makes room for the results, and its settings are the list's alone.
+    val isSearchOpen = isSearchFocused || searchState.isActive
     // Putting the keyboard away is done with searching, though it leaves the focus where it was.
     val focusManager = LocalFocusManager.current
     val ime = WindowInsets.ime
@@ -185,16 +192,50 @@ private fun ListContent(
             .collect { focusManager.clearFocus() }
     }
 
+    // Back leads out of the search before it leads out of the list.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+        isBackEnabled = isSearchOpen,
+        onBackCompleted = {
+            focusManager.clearFocus()
+            onSearchEvent(SearchEvent.Reset)
+        },
+    )
+
+    val promptTexts = SearchPromptTexts(
+        lead = stringResource(Res.string.home_search_prompt_lead),
+        modes = PersonMode.entries.associateWith { it.displayName() },
+        labels = stringResource(Res.string.home_filter_labels),
+    )
+    val listState = rememberLazyListState()
+
     Scaffold { innerPadding ->
         Box(Modifier.fillMaxSize()) {
-            LazyColumn(
+            val contentPadding = PaddingValues(
+                top = topHeight,
+                bottom = maxOf(bottomNavBarHeight, innerPadding.calculateBottomPadding()),
+            )
+            if (searchState.isActive) SearchResultsList(
+                state = searchState,
+                contentPadding = contentPadding,
+                onOpenEmail = openEmail,
+                onAskAgent = {
+                    focusManager.clearFocus()
+                    onAskAgent(searchPrompt(searchState.search, promptTexts))
+                },
+                onRetry = { onSearchEvent(SearchEvent.Retry) },
+                onDrag = { focusManager.clearFocus() },
+                preview = listPreview,
+                sharedEmailId = sharedEmail,
+                modifier = Modifier.hazeSource(hazeState),
+            )
+            else LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(hazeState),
-                contentPadding = PaddingValues(
-                    top = topHeight,
-                    bottom = maxOf(bottomNavBarHeight, innerPadding.calculateBottomPadding()),
-                ),
+                // Above the search, so the list is where it was once the search is over.
+                state = listState,
+                contentPadding = contentPadding,
             ) {
                 if (showsSkeleton) itemsIndexed(LIST_SKELETON, contentType = { _, row -> row }) { _, row ->
                     ListSkeletonRow(row = row, pulse = skeletonPulse)
@@ -228,9 +269,8 @@ private fun ListContent(
             }
 
             // The header, the search and the filters in one: all of it at the top, the bottom is
-            // the nav bar's. Held above the keyboard, so the suggestions end where it begins and
-            // scroll from there instead of going on behind it.
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))) {
+            // the nav bar's.
+            Box(Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -243,7 +283,7 @@ private fun ListContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     AnimatedVisibility(
-                        visible = !isSearchFocused,
+                        visible = !isSearchOpen,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
                     ) {
@@ -264,7 +304,7 @@ private fun ListContent(
                     Row(
                         modifier = Modifier
                             .padding(horizontal = 16.dp)
-                            .padding(top = animateDpAsState(if (isSearchFocused) 16.dp else 0.dp).value)
+                            .padding(top = animateDpAsState(if (isSearchOpen) 16.dp else 0.dp).value)
                             .fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -272,10 +312,8 @@ private fun ListContent(
                             value = searchState.query,
                             onValueChange = { onSearchEvent(SearchEvent.SetQuery(it)) },
                             placeholder = stringResource(Res.string.home_search_placeholder),
-                            // Until the server has answered the search, not only until the list
-                            // has something: the device's own matches come first, and may be all
-                            // there is to see for a while.
-                            loading = searchState.isActive && !content.isSettled,
+                            loading = searchState.isSearching,
+                            onSearch = { focusManager.clearFocus() },
                             modifier = Modifier
                                 .weight(1f)
                                 .onFocusChanged { isSearchFocused = it.hasFocus }
@@ -304,29 +342,20 @@ private fun ListContent(
                         }
                     }
 
-                    // Under the field rather than in the suggestions: what the search is on stays in
+                    // Under the field rather than among the suggestions: what the search is on stays in
                     // sight once the keyboard is put away.
                     ActiveSearchFilters(state = searchState, onEvent = onSearchEvent)
 
                     AnimatedVisibility(
-                        visible = isSearchFocused,
+                        visible = isSearchFocused && (searchState.suggestedPeople.isNotEmpty() || searchState.suggestedLabels.isNotEmpty()),
                         enter = fadeIn() + expandVertically(),
                         exit = fadeOut() + shrinkVertically(),
-                        // Whatever is left of the height, and no more than it needs.
-                        modifier = Modifier.weight(1f, fill = false),
                     ) {
-                        SearchSuggestions(
-                            state = searchState,
-                            onEvent = onSearchEvent,
-                            onAskAgent = {
-                                focusManager.clearFocus()
-                                onAskAgent(searchState.query)
-                            },
-                        )
+                        SearchSuggestionRow(state = searchState, onEvent = onSearchEvent)
                     }
 
                     AnimatedVisibility(
-                        visible = !isSearchFocused,
+                        visible = !isSearchOpen,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
                     ) {
@@ -373,11 +402,7 @@ private fun ListContentSearchPreview() {
             liftState = rememberLiftState(),
             homeState = HomeState(currentUser = PREVIEW_ACCOUNT),
             viewState = ViewState.MailboxWithArchive,
-            searchState = SearchState(
-                query = "test",
-                suggestedLabels = PREVIEW_ITEMS.first().email.labels,
-                activeLabels = PREVIEW_ITEMS.first().email.labels.take(1),
-            ),
+            searchState = PREVIEW_SEARCH,
             onSearchEvent = {},
             content = PREVIEW_VIEW_CONTENT,
             viewSettingsState = ViewSettingsState(isFetchingImapAccounts = false),

@@ -6,57 +6,56 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.phosphor.icons.PhIcons
-import com.phosphor.icons.regular.ArrowDownLeft
-import com.phosphor.icons.regular.ArrowUpRight
 import com.phosphor.icons.regular.Check
-import com.phosphor.icons.regular.Sparkle
+import com.phosphor.icons.regular.Tag
+import com.phosphor.icons.regular.X
 import es.jvbabi.overmail.domain.model.Label
-import es.jvbabi.overmail.domain.model.OvermailAccount
 import es.jvbabi.overmail.domain.model.Participant
-import es.jvbabi.overmail.page.home.components.filter.CHIP_ICON_SIZE
-import es.jvbabi.overmail.page.home.components.filter.Chip
-import es.jvbabi.overmail.page.home.components.filter.label_search.Item
-import es.jvbabi.overmail.page.home.components.filter.label_search.ItemBadge
-import es.jvbabi.overmail.page.home.components.filter.label_search.PickedItem
+import es.jvbabi.overmail.domain.model.PersonFilter
+import es.jvbabi.overmail.domain.model.PersonMode
+import es.jvbabi.overmail.domain.model.SearchSuggestions
+import es.jvbabi.overmail.page.home.PREVIEW_ITEMS
 import es.jvbabi.overmail.ui.components.ParticipantAvatar
 import es.jvbabi.overmail.ui.theme.AppTheme
+import es.jvbabi.overmail.utils.labelContentColor
 import org.jetbrains.compose.resources.stringResource
 import overmail.app.shared.generated.resources.*
-import kotlin.uuid.Uuid
+
+private val CHIP_ICON = 18.dp
+
+/** A long name or address must not take the whole line. */
+private val MAX_CHIP_TEXT_WIDTH = 200.dp
 
 /**
- * Past this a section pushes the list out of sight; typing narrows it down instead. Per section,
- * so the labels and the people both get a look in.
- */
-private const val MAX_SUGGESTIONS = 3
-
-/**
- * What the search is on, right under the field: the people and labels as the same removable
- * badges the filter pickers hold in their fields, wrapping onto further lines so every one of
- * them stays in sight.
+ * What the search is narrowed down to, right under the field and wrapping onto further lines, so
+ * every one of them stays in sight. A tap on a person says which side of a mail is meant.
  */
 @Composable
 fun ActiveSearchFilters(
@@ -65,12 +64,9 @@ fun ActiveSearchFilters(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val participants = ParticipantDirection.entries.flatMap { direction ->
-        state.activeParticipants(direction).map { direction to it }
-    }
 
     AnimatedVisibility(
-        visible = participants.isNotEmpty() || state.activeLabels.isNotEmpty(),
+        visible = state.people.isNotEmpty() || state.labels.isNotEmpty(),
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically(),
         modifier = modifier,
@@ -80,39 +76,32 @@ fun ActiveSearchFilters(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .animateContentSize(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            participants.forEach { (direction, participant) ->
-                key(direction, participant.id) {
-                    ItemBadge(
-                        item = PickedItem(
-                            id = participant.id,
-                            name = stringResource(
-                                when (direction) {
-                                    ParticipantDirection.From -> Res.string.home_filter_from_active
-                                    ParticipantDirection.To -> Res.string.home_filter_to_active
-                                },
-                                participant.displayName,
-                            ),
-                            color = MaterialTheme.colorScheme.secondary,
-                            leading = { ParticipantAvatar(participant, size = 14.dp) },
-                        ),
+            state.people.forEach { filter ->
+                key(filter.participant.id) {
+                    PersonFilterChip(
+                        filter = filter,
+                        onSetMode = { onEvent(SearchEvent.SetPersonMode(filter.participant.id, it)) },
                         onRemove = {
                             haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
-                            onEvent(SearchEvent.RemoveParticipant(participant, direction))
+                            onEvent(SearchEvent.RemovePerson(filter.participant.id))
                         },
                     )
                 }
             }
-            state.activeLabels.forEach { label ->
+            state.labels.forEach { label ->
                 key(label.id) {
-                    ItemBadge(
-                        item = PickedItem(id = label.id, name = label.name, color = label.color),
-                        onRemove = {
-                            haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
-                            onEvent(SearchEvent.RemoveLabel(label))
+                    InputChip(
+                        selected = true,
+                        onClick = {},
+                        label = { ChipText(label.name) },
+                        leadingIcon = { LabelIcon(label) },
+                        trailingIcon = {
+                            RemoveIcon(label.name) {
+                                haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                                onEvent(SearchEvent.RemoveLabel(label.id))
+                            }
                         },
                     )
                 }
@@ -121,247 +110,144 @@ fun ActiveSearchFilters(
     }
 }
 
+@Composable
+private fun PersonFilterChip(filter: PersonFilter, onSetMode: (PersonMode) -> Unit, onRemove: () -> Unit) {
+    var choosesMode by remember { mutableStateOf(false) }
+    val name = filter.participant.displayName
+
+    Box {
+        InputChip(
+            selected = true,
+            onClick = { choosesMode = true },
+            label = {
+                ChipText(
+                    when (filter.mode) {
+                        PersonMode.Either -> name
+                        PersonMode.From -> stringResource(Res.string.home_filter_from_active, name)
+                        PersonMode.To -> stringResource(Res.string.home_filter_to_active, name)
+                    }
+                )
+            },
+            leadingIcon = { ParticipantAvatar(filter.participant, size = CHIP_ICON) },
+            trailingIcon = { RemoveIcon(name, onRemove) },
+        )
+        DropdownMenu(expanded = choosesMode, onDismissRequest = { choosesMode = false }) {
+            PersonMode.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = { Text(mode.displayName()) },
+                    onClick = {
+                        choosesMode = false
+                        onSetMode(mode)
+                    },
+                    trailingIcon = if (mode == filter.mode) {
+                        { Icon(PhIcons.Regular.Check, contentDescription = null, modifier = Modifier.size(CHIP_ICON)) }
+                    } else null,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PersonMode.displayName(): String = stringResource(
+    when (this) {
+        PersonMode.Either -> Res.string.home_search_mode_either
+        PersonMode.From -> Res.string.home_filter_from
+        PersonMode.To -> Res.string.home_filter_to
+    }
+)
+
 /**
- * What the search offers while it is focused: asking the AI, the people and the labels that match
- * what is typed. Everything here toggles, as in the filter pickers, so a filter is turned off
- * where it was turned on.
+ * The people and labels what is typed may mean, while the search is focused; before anything is
+ * typed, the most frequent ones. One line to swipe through, so the results below keep their room.
  */
 @Composable
-fun SearchSuggestions(
+fun SearchSuggestionRow(
     state: SearchState,
     onEvent: (SearchEvent) -> Unit,
     modifier: Modifier = Modifier,
-    onAskAgent: () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
-    val participants = state.suggestedParticipants.take(MAX_SUGGESTIONS)
-    val labels = state.suggestedLabels.take(MAX_SUGGESTIONS)
 
-    // A surface of its own: the header's blur fades out towards its bottom, and the mails behind
-    // would show through the lower rows.
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .animateContentSize()
-            // Inside the surface, so it is its rows that scroll once the room runs out.
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 4.dp),
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AskAiRow(query = state.query, onClick = onAskAgent)
-
-        if (participants.isNotEmpty()) {
-            SectionTitle(stringResource(Res.string.home_search_people))
-            participants.forEach { participant ->
-                key(participant.id) {
-                    ParticipantRow(
-                        participant = participant,
-                        isFrom = participant.id in state.activeSentByIds,
-                        isTo = participant.id in state.activeSentToIds,
-                        onToggle = { direction, wasActive ->
-                            haptics.performHapticFeedback(
-                                if (wasActive) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
-                            )
-                            onEvent(SearchEvent.ToggleParticipant(participant, direction))
-                        },
-                    )
-                }
-            }
-        }
-
-        if (labels.isNotEmpty()) {
-            SectionTitle(stringResource(Res.string.home_filter_labels))
-            labels.forEach { label ->
-                key(label.id) {
-                    val picked = label.id in state.activeLabelIds
-                    Item(
-                        color = label.color,
-                        name = label.name,
-                        subtitle = null,
-                        emailCount = label.emailCount,
-                        picked = picked,
-                        onClick = {
-                            haptics.performHapticFeedback(
-                                if (picked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
-                            )
-                            onEvent(SearchEvent.ToggleLabel(label))
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-    )
-}
-
-/**
- * A person, with a button for each side of a mail they can be on. The row itself does nothing:
- * which side is meant is the whole question, and a tap on the name could only guess it.
- */
-@Composable
-private fun ParticipantRow(
-    participant: Participant,
-    isFrom: Boolean,
-    isTo: Boolean,
-    /** The side that was tapped, and whether it was on before. */
-    onToggle: (ParticipantDirection, Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        ParticipantAvatar(participant, size = 24.dp)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = participant.displayName,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (participant.name != null) Text(
-                text = participant.email,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        items(state.suggestedPeople, key = { "person-${it.id}" }) { participant ->
+            AssistChip(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    onEvent(SearchEvent.AddPerson(participant))
+                },
+                label = { ChipText(participant.displayName) },
+                leadingIcon = { ParticipantAvatar(participant, size = CHIP_ICON) },
+                modifier = Modifier.animateItem(),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            DirectionChip(
-                text = stringResource(Res.string.home_filter_from),
-                icon = PhIcons.Regular.ArrowDownLeft,
-                active = isFrom,
-                onClick = { onToggle(ParticipantDirection.From, isFrom) },
-            )
-            DirectionChip(
-                text = stringResource(Res.string.home_filter_to),
-                icon = PhIcons.Regular.ArrowUpRight,
-                active = isTo,
-                onClick = { onToggle(ParticipantDirection.To, isTo) },
+        items(state.suggestedLabels, key = { "label-${it.id}" }) { label ->
+            AssistChip(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    onEvent(SearchEvent.AddLabel(label))
+                },
+                label = { ChipText(label.name) },
+                leadingIcon = { LabelIcon(label) },
+                modifier = Modifier.animateItem(),
             )
         }
     }
 }
 
 @Composable
-private fun DirectionChip(text: String, icon: ImageVector, active: Boolean, onClick: () -> Unit) {
-    Chip(
-        text = text,
-        active = active,
-        onClick = onClick,
-        leading = {
-            Icon(
-                imageVector = if (active) PhIcons.Regular.Check else icon,
-                contentDescription = null,
-                modifier = Modifier.size(CHIP_ICON_SIZE),
-            )
-        },
+private fun ChipText(text: String) {
+    Text(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = MAX_CHIP_TEXT_WIDTH))
+}
+
+@Composable
+private fun LabelIcon(label: Label) {
+    Icon(
+        imageVector = PhIcons.Regular.Tag,
+        contentDescription = null,
+        tint = label.color.labelContentColor(),
+        modifier = Modifier.size(CHIP_ICON),
     )
 }
 
 @Composable
-private fun AskAiRow(query: String, onClick: () -> Unit) {
-    Row(
+private fun RemoveIcon(name: String, onRemove: () -> Unit) {
+    Icon(
+        imageVector = PhIcons.Regular.X,
+        contentDescription = stringResource(Res.string.home_search_remove_filter, name),
+        // As high as the chip, which the finger aims at, and not only as the cross.
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            // Nothing to ask without a question.
-            .clickable(enabled = query.isNotBlank(), onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            imageVector = PhIcons.Regular.Sparkle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(Res.string.home_search_ai_title),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = if (query.isBlank()) stringResource(Res.string.home_search_ai_example)
-                else stringResource(Res.string.home_search_ai_query, query),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+            .clip(CircleShape)
+            .clickable(onClick = onRemove)
+            .padding(6.dp)
+            .size(14.dp),
+    )
+}
+
+internal val PREVIEW_SEARCH: SearchState by lazy {
+    val email = PREVIEW_ITEMS.first().email
+    val people: List<Participant> = PREVIEW_ITEMS.map { it.email.sentBy }.distinctBy { it.id }
+    SearchState(
+        query = "rechnung",
+        people = listOf(PersonFilter(people.first(), PersonMode.From)),
+        labels = email.labels.take(1),
+        suggestions = SearchSuggestions(people = people.drop(1).take(3), peopleWords = 1, labels = email.labels, labelWords = 1),
+    )
 }
 
 @Composable
 @Preview
-private fun SearchSuggestionsPreview() {
-    val labels = listOf(
-        "Uni" to Color(0xFF3B82F6),
-        "Rechnungen" to Color(0xFFEF4444),
-        "HPI" to Color(0xFF22C55E),
-    ).mapIndexed { index, (name, color) ->
-        Label(
-            id = Uuid.fromLongs(0, index.toLong()),
-            name = name,
-            color = color,
-            emailCount = 12L * (index + 1),
-            overmailAccount = PREVIEW_ACCOUNT,
-        )
-    }
-    val participants = listOf(
-        "University of Waterloo" to "uninews@uwaterloo.com",
-        null to "nsmith@hotmail.com",
-    ).mapIndexed { index, (name, email) ->
-        Participant(
-            id = Uuid.fromLongs(1, index.toLong()),
-            name = name,
-            email = email,
-            avatarUrl = null,
-            avatarPadding = null,
-            emailCount = 3,
-            overmailAccount = PREVIEW_ACCOUNT,
-        )
-    }
-    val state = SearchState(
-        query = "u",
-        suggestedLabels = labels,
-        activeLabels = labels.take(1),
-        suggestedParticipants = participants,
-        activeSentBy = participants.take(1),
-    )
-
+private fun SearchFiltersPreview() {
     AppTheme(dynamicColor = false) {
         Surface {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActiveSearchFilters(state = state, onEvent = {})
-                SearchSuggestions(state = state, onEvent = {})
+            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActiveSearchFilters(state = PREVIEW_SEARCH, onEvent = {})
+                SearchSuggestionRow(state = PREVIEW_SEARCH, onEvent = {})
             }
         }
     }
 }
-
-private val PREVIEW_ACCOUNT = OvermailAccount(
-    id = Uuid.fromLongs(0, 0),
-    username = "preview",
-    firstName = "Preview",
-    lastName = "User",
-    email = "preview@example.com",
-    homeserver = "https://example.com",
-    token = "",
-)

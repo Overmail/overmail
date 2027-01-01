@@ -7,18 +7,20 @@
     import {locale, _} from "svelte-i18n";
     import UsageGraph from "$lib/app/usage-graph/UsageGraph.svelte";
     import type {UsageGraphState} from "$lib/app/usage-graph/UsageGraph.svelte";
+    import {graphYears} from "./graphYears";
     import * as Tabs from "$lib/components/ui/tabs";
     import {useRepositories} from "$lib/repository/repositories";
 
     const {home} = useRepositories();
 
-    // The year the graph draws. Starts at the current one -- the year a page opened in is the
-    // year it keeps, a page open across new year's eve is not worth a ticking clock.
-    let year = $state(new Date().getFullYear());
+    // The year a page opened in is the year it keeps, a page open across new year's eve is not
+    // worth a ticking clock.
+    const currentYear = new Date().getFullYear();
 
-    // Newest first, and always including the year on screen: that need not be one the mailbox has
-    // mail in, and a switcher that does not show what it is switched to reads as broken.
-    const years = $derived([...new Set([...home.availableYears, year])].sort((a, b) => b - a));
+    // The year the graph draws.
+    let year = $state(currentYear);
+
+    const years = $derived(graphYears(home.availableYears, currentYear, year));
 
     // Asking is a message to the server, so it happens from an effect and not while rendering.
     // The current year needs no request; the socket sends it on its own.
@@ -53,7 +55,7 @@
         onValueChange={(value) => (year = Number(value))}
         class="flex min-w-0 flex-col"
 >
-    <!-- Nothing to switch between while the mailbox holds one year. The list scrolls rather than
+    <!-- Nothing to switch between while there is only one year. The list scrolls rather than
          wraps: a row of tabs that breaks across lines loses its shared pill. -->
     {#if years.length > 1}
         <div class="max-w-full overflow-x-auto">

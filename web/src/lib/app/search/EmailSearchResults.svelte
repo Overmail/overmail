@@ -30,11 +30,17 @@
         onAsk: () => void;
     } = $props();
 
+    /** The `p-1` of the list, in pixels. */
+    const LIST_PADDING = 4;
+
     let list: HTMLElement | undefined = $state();
 
     $effect(() => {
         const item = document.getElementById(`${id}-${viewModel.highlighted}`);
-        if (list && item) scrollIntoViewWithin(item, list);
+        if (!list || !item) return;
+        // The first one brings the heading above it along.
+        if (viewModel.highlighted === 0) list.scrollTop = 0;
+        else scrollIntoViewWithin(item, list, LIST_PADDING);
     });
 
     /** Below this a preview leaves neither side the room it needs, and the list stays alone. */

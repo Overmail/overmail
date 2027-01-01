@@ -9,7 +9,12 @@
       "accountActions": "Aktionen für {name}"
     },
     "search": {
-      "placeholder": "Mails durchsuchen…"
+      "placeholder": "Mails durchsuchen…",
+      "results": "Suchergebnisse",
+      "searching": "Suche läuft…",
+      "empty": "Keine Mails gefunden.",
+      "failed": "Die Suche hat nicht geantwortet. Versuch es gleich noch einmal.",
+      "without": "Ohne:"
     },
     "panel": {
       "resize": "Breite des Assistenten ändern"

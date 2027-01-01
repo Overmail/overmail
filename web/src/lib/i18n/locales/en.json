@@ -9,7 +9,12 @@
       "accountActions": "Actions for {name}"
     },
     "search": {
-      "placeholder": "Search mails…"
+      "placeholder": "Search mails…",
+      "results": "Search results",
+      "searching": "Searching…",
+      "empty": "No mails found.",
+      "failed": "The search did not answer. Try again in a moment.",
+      "without": "Without:"
     },
     "panel": {
       "resize": "Resize the assistant"

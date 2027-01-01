@@ -1,10 +1,14 @@
 <script lang="ts">
     import {createHotkey, createHotkeyAttachment} from "@tanstack/svelte-hotkeys";
+    import {goto} from "$app/navigation";
     import {flushSync} from "svelte";
     import {cubicOut} from "svelte/easing";
     import {fade} from "svelte/transition";
     import {MagnifyingGlassIcon} from "phosphor-svelte";
     import {_} from "svelte-i18n";
+    import {emailPath} from "$lib/app/mails/emailPath";
+    import EmailSearchResults from "$lib/app/search/EmailSearchResults.svelte";
+    import {EmailSearchViewModel} from "$lib/app/search/EmailSearchViewModel.svelte";
 
     const DURATION_MS = 200;
 
@@ -22,8 +26,9 @@
     } = $props();
 
     let open = $state(false);
-    /** What is typed. Nothing searches for it yet; it stays when the field closes. */
-    let query = $state("");
+    /** What is typed and what it found; both stay when the field closes. */
+    const search = new EmailSearchViewModel();
+    const resultsId = $props.id();
 
     let trigger: HTMLButtonElement | undefined = $state();
     let input: HTMLInputElement | undefined = $state();
@@ -42,6 +47,32 @@
         open = false;
         if (restoreFocus) restoreFocus();
         else trigger?.focus();
+    }
+
+    /**
+     * A mail was opened: the field goes, and the focus with it to the page that comes -- unlike
+     * [close], which hands it back to where it was.
+     */
+    function leave() {
+        open = false;
+        input?.blur();
+    }
+
+    function onkeydown(event: KeyboardEvent) {
+        // Enter and the arrows also pick a suggestion of an input method; those are not ours.
+        if (event.isComposing) return;
+
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            search.move(event.key === "ArrowDown" ? 1 : -1);
+        } else if (event.key === "Enter" && !search.isSearching) {
+            // While it is searching, the highlighted one is still an answer to something else.
+            const email = search.results[search.highlighted];
+            if (!email) return;
+            event.preventDefault();
+            void goto(emailPath(email.id, email.subject?.text));
+            leave();
+        }
     }
 
     /** What has the keyboard to itself while it is open. */
@@ -131,7 +162,7 @@
         onclick={show}
 >
     <MagnifyingGlassIcon class="size-4 shrink-0" />
-    <span class={["truncate", query && "text-foreground"]}>{query || $_("app.search.placeholder")}</span>
+    <span class={["truncate", search.query && "text-foreground"]}>{search.query || $_("app.search.placeholder")}</span>
 </button>
 
 {#if open}
@@ -158,7 +189,14 @@
                 <MagnifyingGlassIcon class="text-muted-foreground size-4 shrink-0" />
                 <input
                         bind:this={input}
-                        bind:value={query}
+                        bind:value={search.query}
+                        oninput={() => search.search()}
+                        {onkeydown}
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={!search.isBlank}
+                        aria-controls={resultsId}
+                        aria-activedescendant={search.results.length > 0 ? `${resultsId}-${search.highlighted}` : undefined}
                         type="search"
                         autocomplete="off"
                         class="placeholder:text-muted-foreground h-full min-w-0 flex-1 bg-transparent text-base outline-none md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
@@ -168,5 +206,14 @@
                 />
             </div>
         </div>
+
+        {#if !search.isBlank}
+            <div
+                    class="bg-popover text-popover-foreground ring-foreground/10 mt-2 overflow-hidden rounded-3xl shadow-lg ring-1"
+                    transition:fade|global={{duration: DURATION_MS / 2}}
+            >
+                <EmailSearchResults id={resultsId} viewModel={search} onOpen={leave} />
+            </div>
+        {/if}
     </div>
 {/if}

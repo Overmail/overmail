@@ -11,12 +11,16 @@
 
     // An argument the agent left out is empty in the markup and is not shown at all.
     const subject = $derived(attributeOf(attributes, "subject") ?? "");
+    const text = $derived(attributeOf(attributes, "text") ?? "");
     const sender = $derived(attributeOf(attributes, "sender") ?? "");
 </script>
 
 <span class="inline-flex max-w-full items-center gap-1.5 align-[-0.2em] text-muted-foreground">
     <MagnifyingGlassIcon class="size-4 shrink-0"/>
     <span class="shrink-0">{$_("ai.chat.messages.searchEmails")}</span>
+    {#if text !== ""}
+        <span class="truncate">{$_("ai.chat.messages.searchText", {values: {query: text}})}</span>
+    {/if}
     {#if subject !== ""}
         <span class="truncate">{$_("ai.chat.messages.searchSubject", {values: {query: subject}})}</span>
     {/if}

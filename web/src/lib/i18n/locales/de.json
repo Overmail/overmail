@@ -18,6 +18,11 @@
       "people": "Personen",
       "labels": "Labels",
       "emails": "Mails",
+      "assistant": {
+        "ask": "Mit Overmail AI suchen",
+        "lead": "Suche in meinen Mails",
+        "with": "Von oder an"
+      },
       "clear": "Suche leeren",
       "removeFilter": "{name} entfernen",
       "changeMode": "{mode}: {name}. Ändern",
@@ -849,6 +854,7 @@
         "renameChat": "Chat umbenannt",
         "tokensOutput": "{count, plural, one {# Token Ausgabe} other {# Tokens Ausgabe}}",
         "searchEmails": "Suche Mails",
+        "searchText": "„{query}“",
         "searchSubject": "Betreff: {query}",
         "searchSender": "Von: {query}",
         "thinking": "Denkt nach",

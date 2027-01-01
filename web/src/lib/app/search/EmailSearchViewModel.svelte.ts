@@ -17,10 +17,11 @@ import {
 /** How long the typing has to pause before it is searched for. */
 const DEBOUNCE_MS = 150;
 
-/** One line of what is offered: something to narrow the search down to, or a mail. */
+/** One line of what is offered: something to narrow the search down to, a mail, or to ask the assistant. */
 export type SearchOption =
     | {kind: "filter"; key: string; subject: SearchSubject}
-    | {kind: "email"; key: string; email: EmailSearchResult};
+    | {kind: "email"; key: string; email: EmailSearchResult}
+    | {kind: "assistant"; key: "assistant"};
 
 /**
  * The header's search: people and labels as filters, text behind them, and what the two find.
@@ -94,12 +95,14 @@ export class EmailSearchViewModel {
             subject,
         })),
         ...this.results.map((email) => ({kind: "email" as const, key: `email-${email.id}`, email})),
+        // Always the last one, for when nothing above it is what was meant.
+        ...(this.isBlank ? [] : [{kind: "assistant" as const, key: "assistant" as const}]),
     ]);
 
     /**
      * The option Enter takes. Until one was picked that is the best mail -- a name in a search is
      * a word like any other -- but the first filter where a prefix asks for one or there is
-     * nothing else.
+     * no mail. The assistant is it once a search has come back with nothing at all.
      */
     readonly highlighted: number = $derived.by(() => {
         const picked = this.options.findIndex((option) => option.key === this.pickedOption);
@@ -111,7 +114,8 @@ export class EmailSearchViewModel {
             (this.labels.length > 0 && this.prefixOf(this.found.labels) !== null);
         const isAlone = this.results.length === 0 && !this.isFirstSearch;
         if (firstEmail > 0 && (isAskedFor || isAlone)) return 0;
-        return firstEmail < this.options.length ? firstEmail : -1;
+        if (this.results.length > 0) return firstEmail;
+        return isAlone && !this.isSearching ? this.options.length - 1 : -1;
     });
 
     /** The prefix, if [found] is all of what stands behind it: in `von:anna invoice ben`, Ben is no sender. */

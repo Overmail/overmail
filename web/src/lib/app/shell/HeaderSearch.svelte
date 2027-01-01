@@ -7,6 +7,8 @@
     import {MagnifyingGlassIcon, XIcon} from "phosphor-svelte";
     import {_} from "svelte-i18n";
     import {Spinner} from "$lib/components/ui/spinner";
+    import type {Prompt} from "$lib/app/ai/composer/prompt";
+    import {assistantPrompt} from "$lib/app/search/assistantPrompt";
     import {emailPath} from "$lib/app/mails/emailPath";
     import EmailSearchResults from "$lib/app/search/EmailSearchResults.svelte";
     import SearchFilterChip from "$lib/app/search/SearchFilterChip.svelte";
@@ -18,6 +20,7 @@
     let {
         raised = $bindable(false),
         restoreFocus = null,
+        onAsk,
     }: {
         /**
          * Whether the field is laid over the page, its way in and out included. The bar has to
@@ -26,6 +29,8 @@
         raised?: boolean;
         /** Where the keyboard goes once the search closes; without it, back to the button. */
         restoreFocus?: (() => void) | null;
+        /** Opens the assistant on a search it is handed. */
+        onAsk: (prompt: Prompt) => void;
     } = $props();
 
     let open = $state(false);
@@ -63,6 +68,21 @@
         input?.blur();
     }
 
+    /** Gives the search to the assistant, which takes the focus along into its panel. */
+    function askAssistant() {
+        const prompt = assistantPrompt(search.query, $state.snapshot(search.filters), {
+            lead: $_("app.search.assistant.lead"),
+            modes: {
+                with: $_("app.search.assistant.with"),
+                from: $_("app.search.mode.from"),
+                to: $_("app.search.mode.to"),
+            },
+            labels: $_("app.search.labels"),
+        });
+        leave();
+        onAsk(prompt);
+    }
+
     /** What was typed, and where the caret went with it. */
     function readInput() {
         if (input) search.edit(input.value, input.selectionStart ?? input.value.length);
@@ -98,10 +118,15 @@
         if (search.press({key: event.key, shiftKey: event.shiftKey, atStart: selectionStart === 0 && selectionEnd === 0})) {
             event.preventDefault();
             void putCaret();
-        } else if (event.key === "Enter" && !search.isSearching) {
-            // While it is searching, the highlighted one is still an answer to something else.
+        } else if (event.key === "Enter") {
             const option = search.options[search.highlighted];
-            if (option?.kind !== "email") return;
+            if (option?.kind === "assistant") {
+                event.preventDefault();
+                askAssistant();
+                return;
+            }
+            // While it is searching, the highlighted mail is still an answer to something else.
+            if (option?.kind !== "email" || search.isSearching) return;
             const {email} = option;
             event.preventDefault();
             void goto(emailPath(email.id, email.subject?.text));
@@ -323,6 +348,7 @@
                         id={resultsId}
                         viewModel={search}
                         onOpen={leave}
+                        onAsk={askAssistant}
                         onAdd={(subject, mode) => withPointer(() => search.add(subject, mode))}
                 />
             </div>

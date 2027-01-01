@@ -3,6 +3,7 @@
     import {Separator} from "$lib/components/ui/separator";
     import {currentNavItem} from "$lib/app/shell/nav";
     import HeaderSearch from "$lib/app/shell/HeaderSearch.svelte";
+    import type {Prompt} from "$lib/app/ai/composer/prompt";
     import type {HeaderCover, PageHeader} from "$lib/app/shell/pageHeader.svelte";
     import {page} from "$app/state";
     import {_} from "svelte-i18n";
@@ -12,9 +13,12 @@
     let {
         header,
         sidebarOpen = $bindable(false),
+        onAsk,
     }: {
         header: PageHeader,
         sidebarOpen: boolean,
+        /** Hands a search over to the assistant. */
+        onAsk: (prompt: Prompt) => void,
     } = $props();
 
     // Routes outside the menu -- none so far -- fall back to the product name over an empty bar.
@@ -76,7 +80,7 @@
         <!-- Shares the free room with the `ms-auto` of the controls, so the search sits in the
              middle of what they leave of the bar. -->
         <div class="ms-auto flex max-w-md min-w-8 flex-1">
-            <HeaderSearch bind:raised={searchRaised} restoreFocus={header.restoreFocus} />
+            <HeaderSearch bind:raised={searchRaised} restoreFocus={header.restoreFocus} {onAsk} />
         </div>
         <!-- The controls and the room next to them are one item of the bar, not two: the bar
              sets a gap between its items, and a second item appearing would step them over by it

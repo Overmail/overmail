@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
     import {_, locale} from "svelte-i18n";
+    import {SparkleIcon} from "phosphor-svelte";
     import {OvermailAvatar} from "$lib/components/avatar";
     import {cn, scrollIntoViewWithin} from "$lib/utils.js";
     import {emailPath} from "$lib/app/mails/emailPath";
@@ -18,12 +19,14 @@
         viewModel,
         onOpen,
         onAdd,
+        onAsk,
     }: {
         id: string;
         viewModel: EmailSearchViewModel;
         /** A result was followed; the link itself does the navigating. */
         onOpen: () => void;
         onAdd: (subject: SearchSubject, mode?: PersonMode) => void;
+        onAsk: () => void;
     } = $props();
 
     let list: HTMLElement | undefined = $state();
@@ -48,7 +51,7 @@
   case. While there are some, "no mails" would be said too early of a name that is half typed.
 -->
 {#snippet status()}
-    <p class="text-muted-foreground px-4 py-3 text-sm" role="status">
+    <p class="text-muted-foreground px-3 py-2 text-sm" role="status">
         {#if viewModel.failed}
             {$_("app.search.failed")}
         {:else if viewModel.isFirstSearch}
@@ -65,7 +68,7 @@
         role="listbox"
         aria-label={$_("app.search.results")}
         aria-busy={viewModel.isSearching}
-        class={cn("max-h-[min(32rem,70svh)] overflow-y-auto", viewModel.options.length > 0 && "p-1")}
+        class={cn("max-h-[min(32rem,70svh)] overflow-y-auto", !viewModel.isBlank && "p-1")}
 >
     {#if viewModel.people.length > 0}
         <div role="group" aria-label={$_("app.search.people")}>
@@ -155,8 +158,31 @@
             </span>
         </a>
     {/each}
+
+    {#if viewModel.results.length === 0 && (viewModel.failed || suggested === 0)}
+        {@render status()}
+    {/if}
+
+    {#if !viewModel.isBlank}
+        {@const index = viewModel.options.length - 1}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+                id="{id}-{index}"
+                role="option"
+                tabindex="-1"
+                aria-selected={index === viewModel.highlighted}
+                class={cn(
+                    "flex min-h-10 cursor-pointer items-center gap-3 rounded-2xl px-3 py-1.5 text-sm",
+                    index === viewModel.highlighted && "bg-accent",
+                )}
+                onpointermove={() => viewModel.highlight(viewModel.options[index])}
+                onclick={onAsk}
+        >
+            <span class="flex size-6 shrink-0 items-center justify-center">
+                <SparkleIcon class="text-primary size-4" weight="fill" />
+            </span>
+            {$_("app.search.assistant.ask")}
+        </div>
+    {/if}
 </div>
 
-{#if viewModel.results.length === 0 && (viewModel.failed || suggested === 0)}
-    {@render status()}
-{/if}

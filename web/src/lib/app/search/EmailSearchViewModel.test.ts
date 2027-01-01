@@ -46,7 +46,7 @@ test("people stand above the mails, and the best mail is what Enter opens", asyn
     people = {words: 1, matches: [ANNA, BEN]};
     const search = await typed("plan an");
 
-    expect(search.options.map((o) => o.key)).toEqual(["person-anna", "person-ben", "email-m1", "email-m2"]);
+    expect(search.options.map((o) => o.key)).toEqual(["person-anna", "person-ben", "email-m1", "email-m2", "assistant"]);
     expect(option(search)).toBe("email-m1");
     expect(press(search, "Enter")).toBe(false);
 
@@ -125,7 +125,7 @@ test("what was found stays until the next answer, and only the first search is a
 
     await settled();
     expect(search.isSearching).toBe(false);
-    expect(search.options).toEqual([]);
+    expect(search.options.map((o) => o.key)).toEqual(["assistant"]);
 
     // Nothing found is an answer too, and stays one while the next is on its way.
     search.edit("anxy", 4);
@@ -222,7 +222,7 @@ test("labels stand between the people and the mails, and are taken in by their o
     people = {words: 1, matches: [ANNA]};
     labels = {words: 2, matches: [UNI]};
     const search = await typed("plan uni kram");
-    expect(search.options.map((o) => o.key)).toEqual(["person-anna", "label-uni", "email-m1", "email-m2"]);
+    expect(search.options.map((o) => o.key)).toEqual(["person-anna", "label-uni", "email-m1", "email-m2", "assistant"]);
 
     press(search, "ArrowUp");
     expect(option(search)).toBe("label-uni");
@@ -246,7 +246,7 @@ test("behind a prefix only what it asks for is offered", async () => {
     labels = {words: 1, matches: [UNI]};
 
     const byLabel = await typed("plan tag:un");
-    expect(byLabel.options.map((o) => o.key)).toEqual(["label-uni", "email-m1", "email-m2"]);
+    expect(byLabel.options.map((o) => o.key)).toEqual(["label-uni", "email-m1", "email-m2", "assistant"]);
     expect(option(byLabel)).toBe("label-uni");
     press(byLabel, "Enter");
     expect(byLabel.query).toBe("plan ");
@@ -259,4 +259,28 @@ test("behind a prefix only what it asks for is offered", async () => {
     const behind = await typed("tag:uni plan an");
     expect(behind.people.length).toBe(1);
     expect(behind.mode).toBe("with");
+});
+
+test("the assistant is the last option, and the one left when nothing is found", async () => {
+    const search = await typed("plan");
+    expect(option(search)).toBe("email-m1");
+    press(search, "ArrowUp");
+    expect(option(search)).toBe("assistant");
+    // Opening it is the component's business, like a mail.
+    expect(press(search, "Enter")).toBe(false);
+
+    emails = [];
+    search.edit("xylophon", 8);
+    await settled();
+    expect(option(search)).toBe("assistant");
+
+    search.clear();
+    expect(search.options).toEqual([]);
+});
+
+test("the assistant is not what Enter takes while the search is still on", async () => {
+    emails = [];
+    const search = await typed("xylophon");
+    search.edit("xylophone", 9);
+    expect(search.highlighted).toBe(-1);
 });

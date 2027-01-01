@@ -17,6 +17,7 @@
 	import {fade} from 'svelte/transition';
 	import {morphsBetweenPanelAndPage, startMorph} from '$lib/app/mails/mailViewTransition';
 	import SettingsDialog from "$lib/app/settings/SettingsDialog.svelte";
+	import type {Prompt} from "$lib/app/ai/composer/prompt";
 	import FileDrop from "$lib/app/file-drop/FileDrop.svelte";
 
 	let { children, data } = $props();
@@ -87,6 +88,14 @@
 	// below is through, and that runs on the client.
 	const panel = new SidePanelState();
 
+	let assistant: ReturnType<typeof AppSidebar> | undefined = $state();
+
+	/** Opens the panel on [prompt], for whoever has a question outside of it. */
+	function askAssistant(prompt: Prompt) {
+		panel.open = true;
+		assistant?.ask(prompt);
+	}
+
 	let panelElement: HTMLElement | undefined = $state();
 </script>
 
@@ -133,6 +142,7 @@
 				<AppHeader
 						{header}
 						bind:sidebarOpen={panel.open}
+						onAsk={askAssistant}
 				/>
 				{@render children()}
 			</Sidebar.Inset>
@@ -163,7 +173,7 @@
 				{#if panel.open}
 					<SidePanelResizer {panel} element={panelElement} />
 				{/if}
-				<AppSidebar />
+				<AppSidebar bind:this={assistant} />
 			</div>
 		</Sidebar.Provider>
 		</FileDrop>

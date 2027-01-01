@@ -8,15 +8,18 @@ export function cn(...inputs: ClassValue[]) {
 /**
  * Scrolls `container` -- and only it -- just far enough for `element` to be fully visible.
  * Unlike `Element.scrollIntoView` this never scrolls an ancestor, the popover or the page.
+ *
+ * `margin` is the room to leave between the two, for a container with a padding: without it the
+ * last element ends up flush with the edge and the padding below it out of sight.
  */
-export function scrollIntoViewWithin(element: HTMLElement, container: HTMLElement) {
+export function scrollIntoViewWithin(element: HTMLElement, container: HTMLElement, margin = 0) {
 	const elementRect = element.getBoundingClientRect();
 	const containerRect = container.getBoundingClientRect();
 
-	if (elementRect.top < containerRect.top) {
-		container.scrollTop -= containerRect.top - elementRect.top;
-	} else if (elementRect.bottom > containerRect.bottom) {
-		container.scrollTop += elementRect.bottom - containerRect.bottom;
+	if (elementRect.top - margin < containerRect.top) {
+		container.scrollTop -= containerRect.top - elementRect.top + margin;
+	} else if (elementRect.bottom + margin > containerRect.bottom) {
+		container.scrollTop += elementRect.bottom - containerRect.bottom + margin;
 	}
 }
 

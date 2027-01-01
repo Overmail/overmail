@@ -1,5 +1,6 @@
 package es.jvbabi.overmail.server.ai.chat.tools
 
+import es.jvbabi.overmail.server.data.search.EmailSearchIndexer
 import es.jvbabi.overmail.server.database.OvermailDatabase
 import es.jvbabi.overmail.server.database.models.Email
 import es.jvbabi.overmail.server.database.models.EmailLabel
@@ -21,7 +22,7 @@ import kotlin.uuid.Uuid
 class SearchEmailsToolTest {
 
     private val database = OvermailDatabase(
-        Database.connect("jdbc:h2:mem:search-emails-tool;DB_CLOSE_DELAY=-1", driver = "org.h2.Driver")
+        Database.connect("jdbc:h2:mem:search-emails-tool;MODE=MYSQL;DB_CLOSE_DELAY=-1", driver = "org.h2.Driver")
     )
 
     private val now = Instant.parse("2026-09-03T12:00:00Z")
@@ -85,6 +86,43 @@ class SearchEmailsToolTest {
     }
 
     @Test
+    fun `text looks into the content and is combined with the rest`() = runTest {
+        val fixture = setUp()
+        EmailSearchIndexer(database).backfill()
+        val tool = SearchEmailsTool(userId = fixture.ownerId, database = database)
+
+        suspend fun found(args: SearchEmailsTool.Args) =
+            assertIs<SearchEmailsTool.Result.Emails>(tool.execute(args)).emails.map { it.subject }
+
+        assertEquals(listOf("Rechnung 42"), found(SearchEmailsTool.Args(text = "zahlen")))
+        assertEquals(emptyList(), found(SearchEmailsTool.Args(text = "zahlen", isRead = true)))
+        assertEquals(emptyList(), found(SearchEmailsTool.Args(text = "xylophon")))
+
+        val incomplete = assertIs<SearchEmailsTool.Result.Emails>(
+            tool.execute(SearchEmailsTool.Args(text = "mensa zahlen xylophon"))
+        ).emails.single()
+        assertEquals(listOf("xylophon"), incomplete.missingWords)
+    }
+
+    @Test
+    fun `ids of people and labels narrow it down the way the user attached them`() = runTest {
+        val fixture = setUp()
+        val tool = SearchEmailsTool(userId = fixture.ownerId, database = database)
+        val invoice = tool.search(subject = "Rechnung").emails.single()
+
+        suspend fun found(args: SearchEmailsTool.Args) =
+            assertIs<SearchEmailsTool.Result.Emails>(tool.execute(args)).emails.map { it.subject }
+
+        assertEquals(listOf("Rechnung 42"), found(SearchEmailsTool.Args(fromIds = listOf("[sender:${invoice.senderId}]"))))
+        assertEquals(listOf("Rechnung 42"), found(SearchEmailsTool.Args(fromOrToIds = listOf(invoice.senderId))))
+        assertEquals(emptyList(), found(SearchEmailsTool.Args(toIds = listOf(invoice.senderId))))
+        assertEquals(listOf("Rechnung 42"), found(SearchEmailsTool.Args(labelIds = listOf(invoice.labels.single().id))))
+
+        val invalid = tool.execute(SearchEmailsTool.Args(fromIds = listOf("Mensa")))
+        assertEquals("from_ids", assertIs<SearchEmailsTool.Result.InvalidArgument>(invalid).argument)
+    }
+
+    @Test
     fun `reports the search it ran as markup`() = runTest {
         val fixture = setUp()
         val searches = mutableListOf<String>()
@@ -96,6 +134,7 @@ class SearchEmailsToolTest {
             listOf("""<toolcall-search-emails subject="the &quot;big&quot; one" sender=""></toolcall-search-emails>"""),
             searches,
         )
+        assertTrue(SearchEmailsTool.markup(subject = null, sender = null, text = "strom").contains(""" text="strom">"""))
     }
 
     private suspend fun SearchEmailsTool.search(

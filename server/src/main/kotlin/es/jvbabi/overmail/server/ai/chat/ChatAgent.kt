@@ -303,7 +303,7 @@ class ChatAgent(
             promptExecutor.execute(
                 prompt = prompt("overmail-chat-name") {
                     system(NAME_PROMPT)
-                    user(chatNamingInput(request = turn.request, answer = answer))
+                    user(chatNamingInput(request = turn.question, answer = answer))
                 },
                 model = model,
             ).textContent()
@@ -356,6 +356,7 @@ class ChatAgent(
             userId = message.chat.user.id.value,
             history = previous.dropLast(1),
             request = request.text,
+            question = request.question,
         )
     }
 
@@ -400,6 +401,25 @@ class ChatAgent(
             .replace(Regex("\\n\\s*\\n+"), "\n")
 
         /**
+         * Goes along with a message the search bar sent, see [AiChatMessage.MessageContent.UserMessageContent.Purpose.Search].
+         * The user does not see it: what they see is their own search.
+         */
+        const val SEARCH_INSTRUCTIONS =
+            "[Note from the app, not written by the user: the user is looking for one or more " +
+                "emails and typed the above into the search bar, which did not settle it. The first " +
+                "line is free text describing the email, the lines below it are filters they picked: " +
+                "people it is from, to, or from or to, and labels it carries. Of several senders any " +
+                "will do; of everything else all have to hold. Search for it right away with " +
+                "`${SearchEmailsTool.NAME}`, without asking back first. The search bar already tried " +
+                "the words as they are, so go beyond them: search for synonyms, for the same words " +
+                "in other languages, for the likely sender, and for a period when the text implies " +
+                "one, and drop a filter only when nothing is found with it -- say so if you do. Read " +
+                "the promising emails when their metadata does not settle it. Answer with the emails " +
+                "that fit, the best one first, each with a few words on why it does, and leave out " +
+                "those that do not. Answer in the language of the free text, or of the line labels " +
+                "when there is none.]"
+
+        /**
          * Grows with the tools: what the agent can do is the tool registry, and the list of what
          * it cannot do has to be kept next to it -- a model that is not told will happily promise
          * a rule it has no way to create.
@@ -413,7 +433,8 @@ class ChatAgent(
                 "`${ReadEmailTool.NAME}` tool before answering questions about it, instead of " +
                 "guessing from the id. Every tool only ever sees this user's own data.\n" +
                 "Use `${SearchEmailsTool.NAME}` to find emails; it answers with metadata only, so " +
-                "read the ones whose content you need. Say what you searched for when nothing " +
+                "read the ones whose content you need. Its `text` looks into what the emails say, " +
+                "and an id the user attached goes into the argument for ids, not into a text. Say what you searched for when nothing " +
                 "was found, rather than claiming there is no such email.\n" +
                 "You keep what you learn about this user: `${SearchKnowledgeTool.NAME}` looks it " +
                 "up by keyword and `${ReadKnowledgeTool.NAME}` reads an entry in full. Look " +
@@ -626,11 +647,13 @@ internal data class ChatTurn(
     val history: List<Message>,
     /** The text of the user message this run answers. */
     val request: String,
+    /** What of it the user wrote: the chat is named after that, not after our instructions. */
+    val question: String = request,
 ) {
     sealed class Message {
         abstract val text: String
 
-        data class User(override val text: String) : Message()
+        data class User(override val text: String, val question: String = text) : Message()
 
         data class Agent(
             override val text: String,
@@ -645,12 +668,22 @@ internal data class ChatTurn(
  * earlier crashed run).
  */
 private fun AiChatMessage.asTurnMessage(): ChatTurn.Message? = when (val content = content) {
-    is AiChatMessage.MessageContent.UserMessageContent -> ChatTurn.Message.User(content.render())
+    is AiChatMessage.MessageContent.UserMessageContent -> content.asTurnMessage()
     is AiChatMessage.MessageContent.AgentMessageContent ->
         // An answer that is only tool calls still belongs in the history: what it looked up is
         // the part the next turn needs.
         if (content.text.isBlank() && content.toolCalls.isEmpty()) null
         else ChatTurn.Message.Agent(text = content.text, toolCalls = content.toolCalls)
+}
+
+/** With what its purpose asks of the model, which the user neither wrote nor sees. */
+internal fun AiChatMessage.MessageContent.UserMessageContent.asTurnMessage(): ChatTurn.Message.User {
+    val question = render()
+    return when (purpose) {
+        null -> ChatTurn.Message.User(question)
+        AiChatMessage.MessageContent.UserMessageContent.Purpose.Search ->
+            ChatTurn.Message.User(text = "$question\n\n${ChatAgent.SEARCH_INSTRUCTIONS}", question = question)
+    }
 }
 
 /**

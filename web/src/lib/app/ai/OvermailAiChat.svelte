@@ -9,6 +9,7 @@
     import ChatMessageList from "$lib/app/ai/messages/ChatMessageList.svelte";
     import ChatComposer from "$lib/app/ai/composer/ChatComposer.svelte";
     import {isAtBottom} from "$lib/app/ai/messages/chatScroll";
+    import type {Prompt} from "$lib/app/ai/composer/prompt";
     import {Button} from "$lib/components/ui/button";
     import {useRepositories} from "$lib/repository/repositories";
 
@@ -21,6 +22,12 @@
     /** Called by whoever opens the assistant: it is there to be typed into. */
     export function focusPrompt() {
         composer?.focusPrompt();
+    }
+
+    /** Hands [prompt] over as if it had been typed here, in a new chat. */
+    export function ask(prompt: Prompt) {
+        void chatViewModel.askInNewChat(prompt);
+        focusPrompt();
     }
 
     let scrollBox: HTMLElement | undefined = $state();

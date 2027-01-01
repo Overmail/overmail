@@ -1,27 +1,8 @@
 import type {Prompt, PromptSegment, PromptSender} from "$lib/app/ai/composer/prompt";
+import {findEmails, type EmailSearchResult} from "$lib/app/search/emailSearch";
 import {findSenders} from "$lib/app/senders/senderSearch";
 
 export type SenderSearchResult = PromptSender & {emailCount: number};
-
-// end is exclusive, to match String.slice.
-export type MatchableText = {
-    text: string;
-    matches: {start: number; end: number}[];
-};
-
-export type EmailSearchResult = {
-    id: string;
-    /** Null for a mail without one. */
-    subject: MatchableText | null;
-    from: {
-        name: MatchableText | null;
-        address: MatchableText;
-    };
-    avatarUrl: string | null;
-    avatarPadding: number | null;
-    to: string[];
-    date: string;
-};
 
 export class OvermailPromptViewModel {
     prompt: Prompt = $state({
@@ -52,30 +33,8 @@ export class OvermailPromptViewModel {
         return findSenders(query);
     }
 
-    async findEmails(query: string): Promise<EmailSearchResult[]> {
-        const response = await fetch(`/api/emails/search?query=${encodeURIComponent(query)}`);
-        if (!response.ok) return [];
-
-        const data: {
-            emails: {
-                id: string;
-                subject: MatchableText | null;
-                from: {name: MatchableText | null; address: MatchableText};
-                avatar_url: string | null;
-                avatar_padding: number | null;
-                to: string[];
-                date: string;
-            }[];
-        } = await response.json();
-
-        return data.emails.map((email) => ({
-            id: email.id,
-            subject: email.subject,
-            from: email.from,
-            avatarUrl: email.avatar_url,
-            avatarPadding: email.avatar_padding,
-            to: email.to,
-            date: email.date,
-        }));
+    /** The same search the header has, see `search/emailSearch`. */
+    findEmails(query: string): Promise<EmailSearchResult[]> {
+        return findEmails(query).catch(() => []);
     }
 }

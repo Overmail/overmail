@@ -4,6 +4,8 @@ import type {OvermailPromptViewModel} from "$lib/app/ai/composer/OvermailPromptV
 export type Prompt = {
     segments: PromptSegment[];
     type: PromptMode;
+    /** Set when the search bar hands its search over; the server then tells the assistant what that is. */
+    purpose?: "search";
 }
 
 export type PromptMode = "normal" | "read-only" | "ask-before-write";

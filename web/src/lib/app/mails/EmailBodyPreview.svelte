@@ -16,6 +16,7 @@
         magnifier = true,
         lensRadius = 120,
         magnification = 2,
+        onReady,
         class: className,
     }: {
         body: {text: string | null; html: string | null};
@@ -26,6 +27,8 @@
         lensRadius?: number;
         /** Magnification of the lens, relative to the preview as displayed. */
         magnification?: number;
+        /** Fires once the mail is laid out and can be shown without growing into its place. */
+        onReady?: () => void;
         class?: string;
     } = $props();
 
@@ -38,6 +41,11 @@
     const zoom = $derived(width > 0 ? width / DESIGN_WIDTH : 0.45);
 
     const isEmpty = $derived(!body.html && !body.text);
+
+    // Only html takes its time, in a frame that says when it is done.
+    $effect(() => {
+        if (!body.html) onReady?.();
+    });
 
     /**
      * Cursor position of the lens, null when none is active. `panel*` places the circle in the
@@ -80,15 +88,17 @@
                 onmousemove={magnifier ? onMousemove : undefined}
                 onmouseleave={() => lens = null}
                 role="presentation"
+                tabindex="-1"
         >
             <!-- pointer-events-none: the preview really is only a preview. Without it the iframe
-                 swallows the mousemove events and the lens freezes. -->
-            <div class="pointer-events-none">
+                 swallows the mousemove events and the lens freezes. inert for the keyboard: a tab
+                 into the iframe would end in a mail nobody opened. -->
+            <div class="pointer-events-none" inert>
                 {#if body.html}
                     <!-- Fixed design width, zoom scaled to the box: full width, never a horizontal
                          scrollbar. -->
                     <div style:zoom={zoom} style:width="{DESIGN_WIDTH}px">
-                        <EmailHtmlBody html={body.html}/>
+                        <EmailHtmlBody html={body.html} {onReady}/>
                     </div>
                 {:else}
                     <pre class="whitespace-pre-wrap font-sans text-xs">{body.text}</pre>

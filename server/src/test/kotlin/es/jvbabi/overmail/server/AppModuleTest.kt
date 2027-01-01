@@ -7,6 +7,7 @@ import es.jvbabi.overmail.server.auth.JwtService
 import es.jvbabi.overmail.server.config.ApplicationConfig
 import es.jvbabi.overmail.server.config.SmtpConfig
 import es.jvbabi.overmail.server.data.notifier.ViewNotifier
+import es.jvbabi.overmail.server.data.search.EmailSearchIndexer
 import es.jvbabi.overmail.server.database.OvermailDatabase
 import es.jvbabi.overmail.server.jobs.avatar.AvatarQueue
 import es.jvbabi.overmail.server.jobs.avatar.AvatarShapeBackfill
@@ -73,6 +74,7 @@ class AppModuleTest {
             koin.get<AvatarQueue>()
             koin.get<AvatarShapeBackfill>()
             koin.get<EmailPreviewQueue>()
+            koin.get<EmailSearchIndexer>()
             koin.get<PushNotifications>()
             koin.get<ViewNotifier>()
             koin.get<JwtService>()

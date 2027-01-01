@@ -213,6 +213,14 @@ export class AiChatViewModel {
         }
     }
 
+    /** Asks in a chat of its own, whatever is open: for a question that comes from elsewhere. */
+    async askInNewChat(prompt: Prompt) {
+        // A second one while the first is on its way would end up in the same place.
+        if (this.isSending) return;
+        this.currentChatId = null;
+        await this.onPromptSubmitted(prompt);
+    }
+
     async onPromptSubmitted(
         prompt: Prompt
     ) {
@@ -227,6 +235,7 @@ export class AiChatViewModel {
                     chat_id: this.currentChatId,
                     prompt: {
                         type: prompt.type,
+                        purpose: prompt.purpose,
                         segments: prompt.segments.map((segment) => {
                             switch (segment.type) {
                                 case "text":

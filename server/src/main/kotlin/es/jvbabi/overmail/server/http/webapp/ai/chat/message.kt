@@ -105,7 +105,11 @@ fun Route.message() {
                                     id = segment.id
                                 )
                             }
-                        }
+                        },
+                        purpose = when (request.prompt.purpose) {
+                            ChatMessageRequest.Prompt.Purpose.Search -> AiChatMessage.MessageContent.UserMessageContent.Purpose.Search
+                            null -> null
+                        },
                     )
                 }
             }
@@ -145,7 +149,14 @@ private data class ChatMessageRequest(
     data class Prompt(
         @SerialName("type") val mode: Mode,
         @SerialName("segments") val segments: List<Segment>,
+        @JsonSchema.Description("`search` when the search bar hands its search over, the segments then being its criteria; null for a message somebody wrote")
+        @SerialName("purpose") val purpose: Purpose? = null,
     ) {
+        @Serializable
+        enum class Purpose {
+            @SerialName("search") Search,
+        }
+
         @Serializable
         enum class Mode {
             @SerialName("normal") Normal,

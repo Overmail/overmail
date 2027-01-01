@@ -6,7 +6,7 @@
     import EmailBodyPreview from "$lib/app/mails/EmailBodyPreview.svelte";
     import {EmailBodyRepository} from "$lib/repository/EmailBodyRepository";
     import type {PromptTriggerWindowProps} from "$lib/app/ai/composer/prompt";
-    import type {EmailSearchResult, MatchableText} from "$lib/app/ai/composer/OvermailPromptViewModel.svelte";
+    import {matchParts, type EmailSearchResult} from "$lib/app/search/emailSearch";
     import {_} from "svelte-i18n";
 
     let {
@@ -88,19 +88,6 @@
             highlightedIndex = 0;
         });
     });
-
-    // Splits a text into plain and highlighted parts along its match ranges (end exclusive).
-    function matchParts(matchable: MatchableText): {text: string; matched: boolean}[] {
-        const parts: {text: string; matched: boolean}[] = [];
-        let position = 0;
-        for (const match of matchable.matches) {
-            if (match.start > position) parts.push({text: matchable.text.slice(position, match.start), matched: false});
-            parts.push({text: matchable.text.slice(match.start, match.end), matched: true});
-            position = match.end;
-        }
-        if (position < matchable.text.length) parts.push({text: matchable.text.slice(position), matched: false});
-        return parts;
-    }
 
     function select(email: EmailSearchResult | undefined) {
         if (!email) return;

@@ -31,6 +31,7 @@ import es.jvbabi.overmail.server.data.notifier.AiChatStreamNotifier
 import es.jvbabi.overmail.server.data.notifier.AvatarNotifier
 import es.jvbabi.overmail.server.data.notifier.MailNotifier
 import es.jvbabi.overmail.server.data.notifier.ViewNotifier
+import es.jvbabi.overmail.server.data.search.EmailSearchIndexer
 import es.jvbabi.overmail.server.database.DatabaseConfig
 import es.jvbabi.overmail.server.database.OvermailDatabase
 import es.jvbabi.overmail.server.http.api.installApiErrorHandling
@@ -56,6 +57,7 @@ import es.jvbabi.overmail.server.jobs.importer.FolderSynchronizer
 import es.jvbabi.overmail.server.jobs.importer.FolderSynchronizerImpl
 import es.jvbabi.overmail.server.jobs.importer.GeneratePreviewStep
 import es.jvbabi.overmail.server.jobs.importer.ImporterManager
+import es.jvbabi.overmail.server.jobs.importer.IndexForSearchStep
 import es.jvbabi.overmail.server.jobs.importer.ImporterTelemetry
 import es.jvbabi.overmail.server.jobs.importer.MailboxImporter
 import es.jvbabi.overmail.server.jobs.importer.PushStep
@@ -258,6 +260,7 @@ internal fun overmailModule(application: CoroutineScope, serverConfig: ServerCon
     single<EmbeddedImageBackfill> { EmbeddedImageBackfill(database = get()) }
     single<RemoteImageFetcher> { RemoteImageFetcher() }
     single<RemoteImageDownloader> { RemoteImageDownloader(database = get(), fetcher = get()) }
+    single<EmailSearchIndexer> { EmailSearchIndexer(database = get()) }
     single<EmailPreviewGenerator> { EmailPreviewGeneratorImpl(database = get()) }
 
     // What happens to one mail: stored, then everything that follows from that, in this order.
@@ -266,6 +269,7 @@ internal fun overmailModule(application: CoroutineScope, serverConfig: ServerCon
             inserter = get(),
             steps = listOf(
                 GeneratePreviewStep(generator = get()),
+                IndexForSearchStep(indexer = get()),
                 ClassifyStep(enqueue = get<EmailClassificationQueue>()::enqueue),
                 DownloadRemoteImagesStep(downloader = get()),
                 NotifyStep(mailNotifier = get()),
@@ -276,7 +280,7 @@ internal fun overmailModule(application: CoroutineScope, serverConfig: ServerCon
     }
 
     single<EmailReimportQueue> {
-        EmailReimportQueue(EmailReimporter(database = get(), previewGenerator = get(), mailNotifier = get()))
+        EmailReimportQueue(EmailReimporter(database = get(), previewGenerator = get(), searchIndexer = get(), mailNotifier = get()))
     }
 
     single<FolderSynchronizer> { FolderSynchronizerImpl(database = get(), telemetry = get(), pipeline = get()) }
@@ -327,6 +331,10 @@ private fun Application.startJobs() {
     // After the consumer above, which is what drains what this fills.
     launch {
         get<EmailPreviewQueue>().backfill()
+    }
+
+    launch {
+        get<EmailSearchIndexer>().backfill()
     }
 
     launch {

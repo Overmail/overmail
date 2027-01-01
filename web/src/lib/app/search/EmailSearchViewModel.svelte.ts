@@ -49,6 +49,9 @@ export class EmailSearchViewModel {
     /** The option the arrow keys or the pointer went to, null until they did. */
     private pickedOption: string | null = $state(null);
 
+    /** The mail the arrow keys or the pointer were on last, see [previewed]. */
+    private lastEmail: string | null = $state(null);
+
     /** What was answered last, with [results] or by [failed]; null before the first answer. */
     private answered: string | null = $state(null);
     failed = $state(false);
@@ -116,6 +119,16 @@ export class EmailSearchViewModel {
         if (firstEmail > 0 && (isAskedFor || isAlone)) return 0;
         if (this.results.length > 0) return firstEmail;
         return isAlone && !this.isSearching ? this.options.length - 1 : -1;
+    });
+
+    /**
+     * The mail to show beside the list: the highlighted one, and while a person, a label or the
+     * assistant is highlighted the one before that, or the preview would come and go on the way.
+     */
+    readonly previewed: EmailSearchResult | null = $derived.by(() => {
+        const option = this.options[this.highlighted];
+        if (option?.kind === "email") return option.email;
+        return this.results.find((email) => email.id === this.lastEmail) ?? this.results[0] ?? null;
     });
 
     /** The prefix, if [found] is all of what stands behind it: in `von:anna invoice ben`, Ben is no sender. */
@@ -226,6 +239,7 @@ export class EmailSearchViewModel {
 
     highlight(option: SearchOption) {
         this.pickedOption = option.key;
+        if (option.kind === "email") this.lastEmail = option.email.id;
     }
 
     /**
@@ -242,7 +256,7 @@ export class EmailSearchViewModel {
                 const step = key.key === "ArrowDown" ? 1 : -1;
                 // From nowhere, down is the first one and up the last.
                 const from = this.highlighted === -1 && step === -1 ? 0 : this.highlighted;
-                this.pickedOption = this.options[(from + step + count) % count].key;
+                this.highlight(this.options[(from + step + count) % count]);
             }
             return true;
         }

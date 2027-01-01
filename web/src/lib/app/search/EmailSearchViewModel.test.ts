@@ -284,3 +284,29 @@ test("the assistant is not what Enter takes while the search is still on", async
     search.edit("xylophone", 9);
     expect(search.highlighted).toBe(-1);
 });
+
+test("the preview is the highlighted mail, and stays when the highlight leaves the mails", async () => {
+    people = {words: 1, matches: [ANNA]};
+    const search = await typed("plan an");
+    expect(search.previewed?.id).toBe("m1");
+
+    press(search, "ArrowDown");
+    expect(search.previewed?.id).toBe("m2");
+    press(search, "ArrowDown");
+    expect(option(search)).toBe("assistant");
+    expect(search.previewed?.id).toBe("m2");
+    press(search, "ArrowDown");
+    expect(option(search)).toBe("person-anna");
+    expect(search.previewed?.id).toBe("m2");
+
+    // Gone from the results, it is gone from the preview.
+    emails = [{id: "m3"}];
+    search.edit("plan ann", 8);
+    await settled();
+    expect(search.previewed?.id).toBe("m3");
+
+    emails = [];
+    search.edit("plan anna", 9);
+    await settled();
+    expect(search.previewed).toBeNull();
+});

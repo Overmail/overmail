@@ -2,6 +2,7 @@ package es.jvbabi.overmail.di
 
 import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import co.touchlab.kermit.Logger
 import es.jvbabi.overmail.AppViewModel
 import es.jvbabi.overmail.BuildKonfig
 import es.jvbabi.overmail.data.database.OvermailDatabase
@@ -9,6 +10,7 @@ import es.jvbabi.overmail.data.database.converter.ColorConverter
 import es.jvbabi.overmail.data.database.converter.InstantConverter
 import es.jvbabi.overmail.data.database.converter.UuidConverter
 import es.jvbabi.overmail.data.network.installClientDefaults
+import es.jvbabi.overmail.data.network.onSessionRefused
 import es.jvbabi.overmail.data.repository.AccountRepositoryImpl
 import es.jvbabi.overmail.data.repository.AiChatRepositoryImpl
 import es.jvbabi.overmail.data.repository.EmailsRepositoryImpl
@@ -112,6 +114,12 @@ fun initKoin(appDeclaration: KoinAppDeclaration = {}) = startKoin {
         single<HttpClient> {
             HttpClient {
                 installClientDefaults()
+
+                // Signs the account out; without one left, App shows the onboarding again.
+                onSessionRefused { token ->
+                    val removed = get<OvermailDatabase>().overmailAccountDao.deleteByToken(token)
+                    if (removed > 0) Logger.withTag("Session").w { "The server refused the session, signed out" }
+                }
 
                 install(ContentNegotiation) {
                     // Keeps ContentNegotiation from trying to (de)serialize the WebSocket session

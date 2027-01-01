@@ -1,0 +1,10 @@
+{
+  "title": "Signed out when your session ends",
+  "description": "When your session is no longer valid, for example because you signed this device out on the web, the app now signs you out and takes you back to the sign-in instead of showing old mails.",
+  "localized": {
+    "de": {
+      "title": "Abmeldung bei ungültiger Sitzung",
+      "description": "Ist deine Sitzung nicht mehr gültig, etwa weil du dieses Gerät im Web abgemeldet hast, meldet dich die App jetzt ab und führt dich zurück zur Anmeldung, statt alte Mails anzuzeigen."
+    }
+  }
+}

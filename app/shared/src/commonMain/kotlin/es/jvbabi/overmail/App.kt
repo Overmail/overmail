@@ -211,7 +211,12 @@ fun App() {
 
         if (hasAccounts != null) {
             LaunchedEffect(hasAccounts) {
-                if (hasAccounts == false) backstack.add(Screen.Onboarding)
+                if (hasAccounts == false) {
+                    // Signed out while the app is open, too: what was open belongs to an account
+                    // that is gone, and must not be what signing in again leads back to.
+                    backstack.removeAll { it != Screen.Stack }
+                    backstack.add(Screen.Onboarding)
+                }
             }
 
             // What the app was opened for from outside, a tapped notification for one. Only once

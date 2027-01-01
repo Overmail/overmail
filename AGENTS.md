@@ -475,7 +475,8 @@ attachment names, text and the month a mail was sent in. `data/search/` holds it
 | `SearchText.kt` | how text is folded into words; the index and a query go through the same functions |
 | `EmailSearchIndexer` | writes `EmailSearchEntries` and `EmailSearchWords`: an `ImportStep`, the re-import, and a backfill at startup |
 | `searchEmails` | which mails, in which order |
-| `SearchQuery` | what is marked in a result, and the excerpt |
+| `SearchQuery` | the words and their `von:`/`an:` prefixes, what is marked in a result, and the excerpt |
+| `searchPeople` | whom what is typed may mean: `GET /api/emails/search/people` |
 
 - **The index stores words with one space around each**, so `LIKE '% word %'`, `'% word%'` and
   `'%word%'` ask for a whole word, a beginning and a part. On Postgres a `pg_trgm` index answers
@@ -484,6 +485,10 @@ attachment names, text and the month a mail was sent in. `data/search/` holds it
   fields, `readableBody` -- or older mails keep what they were indexed with.
 - **A word is only corrected when hardly any mail has it**, and only to words in the user's own
   mails (`EmailSearchWords`). Numbers are never corrected.
+- **A person is a filter by id** (`from`, `to`, `with` on the search), a prefix is one by text:
+  `von:anna` narrows the search while it is typed, before anybody was picked.
+- **In the web app the search is `lib/app/search/EmailSearchViewModel`**: it decides what every key
+  does, the focus stays in the input throughout, and `HeaderSearch` only hands the keys over.
 - **Not the listing's `query`**: that one filters with `TextSearch`, which the app mirrors word for
   word to filter its cache.
 

@@ -30,6 +30,7 @@ import es.jvbabi.overmail.server.http.email.list.emailListGroups
 import es.jvbabi.overmail.server.http.email.list.emailListIds
 import es.jvbabi.overmail.server.http.email.list.emailListIdsStream
 import es.jvbabi.overmail.server.http.email.search.emailSearch
+import es.jvbabi.overmail.server.http.email.search.peopleSearch
 import es.jvbabi.overmail.server.http.labels.createLabel
 import es.jvbabi.overmail.server.http.labels.labelsByIds
 import es.jvbabi.overmail.server.http.labels.map.mapLabels
@@ -254,6 +255,11 @@ internal fun Application.configureRouting() {
 
                 route("/search") {
                     emailSearch()
+
+                    // GET /emails/search/people?query= -- whom a search can be narrowed down to.
+                    route("/people") {
+                        peopleSearch()
+                    }
                 }
 
                 /**

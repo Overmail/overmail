@@ -2,16 +2,19 @@ package es.jvbabi.overmail.server.http.email.search
 
 import es.jvbabi.overmail.server.data.search.EmailMatch
 import es.jvbabi.overmail.server.data.search.Highlighted
+import es.jvbabi.overmail.server.data.search.SearchPeople
 import es.jvbabi.overmail.server.data.search.SearchQuery
 import es.jvbabi.overmail.server.data.search.readableBody
 import es.jvbabi.overmail.server.data.search.searchEmails
 import es.jvbabi.overmail.server.database.models.*
 import es.jvbabi.overmail.server.http.api.database
 import es.jvbabi.overmail.server.http.api.intQueryParameter
+import es.jvbabi.overmail.server.http.api.invalidRequest
 import es.jvbabi.overmail.server.http.api.queryParameter
 import es.jvbabi.overmail.server.http.api.requireAuthenticatedUserId
 import es.jvbabi.overmail.server.http.avatar.avatarPadding
 import es.jvbabi.overmail.server.http.avatar.avatarUrlOrNull
+import io.ktor.http.Parameters
 import io.ktor.openapi.JsonSchema
 import io.ktor.server.auth.authenticate
 import io.ktor.server.response.respond
@@ -21,6 +24,7 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
@@ -40,26 +44,33 @@ fun Route.emailSearch() {
         /**
          * Search mails.
          *
-         * Description: The words may be spread over subject, sender, recipients, attachment names, text and the month a mail was sent in, in any order. Parts of words count, and typos where hardly any mail has the word as it was typed. From three words on a mail may lack one of them, see `missing`. Best matches first, with the hits marked; without a query the newest mails. Spam is left out.
+         * Description: The words may be spread over subject, sender, recipients, attachment names, text and the month a mail was sent in, in any order. Parts of words count, and typos where hardly any mail has the word as it was typed. From three words on a mail may lack one of them, see `missing`. A word behind `von:` or `from:` has to be in the sender, one behind `an:` or `to:` in the recipients. Best matches first, with the hits marked; without a query the newest mails of those people. Spam is left out.
          *
          * Tag: Listing
          *
          * Query parameters:
          *   - query [String] What to search for
+         *   - from [String] Comma-separated ids of correspondents; the mail is from one of them
+         *   - to [String] Comma-separated ids of correspondents; the mail is addressed to every one of them
+         *   - with [String] Comma-separated ids of correspondents; every one of them wrote or received the mail
          *   - limit [Int] How many mails to answer at most, 10 by default and no more than 50
          *
          * Responses:
          *   - 200 [EmailSearchResponse] The matches, best first
-         *   - 400 [es.jvbabi.overmail.server.http.api.ApiErrorBody] A `limit` that is not a number
+         *   - 400 [es.jvbabi.overmail.server.http.api.ApiErrorBody] A `limit` that is not a number, or a correspondent that is not an id
          */
         get {
             val userId = call.requireAuthenticatedUserId()
             val typed = call.queryParameter("query").orEmpty()
             val limit = call.intQueryParameter("limit", DEFAULT_RESULTS, 1..MAX_RESULTS)
 
+            val people = searchPeople(call.request.queryParameters)
+
             val emails = call.database().query {
                 val query = SearchQuery(typed)
-                val matches = if (typed.isEmpty()) newestEmails(userId, limit) else searchEmails(userId, query, limit)
+                // A filter on its own is an answer too, whatever else is only begun to be typed.
+                val matches = if (typed.isEmpty() || (query.isEmpty && !people.isEmpty)) newestEmails(userId, people, limit)
+                else searchEmails(userId, query, limit, people)
                 searchResults(query, matches)
             }
 
@@ -68,12 +79,22 @@ fun Route.emailSearch() {
     }
 }
 
+/** Read out in one helper, see `mailFilter`: the OpenAPI plugin allows a handler to call one only once. */
+private fun searchPeople(parameters: Parameters): SearchPeople {
+    val ids = listOf("from", "to", "with").associateWith { name ->
+        parameters[name].orEmpty().split(',').filter { it.isNotBlank() }.mapTo(LinkedHashSet()) { id ->
+            Uuid.parseOrNull(id.trim()) ?: invalidRequest(name, "is not an id", id)
+        }
+    }
+    return SearchPeople(from = ids.getValue("from"), to = ids.getValue("to"), with = ids.getValue("with"))
+}
+
 /** What there is to pick from before anything was typed. */
-private fun newestEmails(userId: User.Id, limit: Int): List<EmailMatch> = Emails
+private fun newestEmails(userId: User.Id, people: SearchPeople, limit: Int): List<EmailMatch> = Emails
     .leftJoin(ImapAccounts)
     .select(Emails.id)
     .where { ImapAccounts.user eq userId }
-    .andWhere { emailIsNotSpam() }
+    .andWhere { emailIsNotSpam() and people.predicate() }
     .orderBy(Emails.sent, SortOrder.DESC)
     .limit(limit)
     .map { row -> EmailMatch(row[Emails.id].value, missing = emptyList(), corrected = emptySet()) }
@@ -116,8 +137,8 @@ private fun searchResults(query: SearchQuery, matches: List<EmailMatch>): List<E
             id = match.id,
             subject = row[Emails.subject]?.let { matchable(query.highlight(it, match.corrected)) },
             from = EmailSearchResponse.Email.From(
-                name = row[Emails.senderName]?.let { matchable(query.highlight(it, match.corrected)) },
-                address = matchable(query.highlight(row[EmailUsers.address], match.corrected)),
+                name = row[Emails.senderName]?.let { matchable(query.highlight(it, match.corrected, isSender = true)) },
+                address = matchable(query.highlight(row[EmailUsers.address], match.corrected, isSender = true)),
             ),
             avatarUrl = row.avatarUrlOrNull(),
             avatarPadding = row.avatarPadding(),

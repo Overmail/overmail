@@ -5,8 +5,11 @@ import es.jvbabi.overmail.server.database.OvermailDatabase
 import es.jvbabi.overmail.server.database.models.Email
 import es.jvbabi.overmail.server.database.models.EmailArchive
 import es.jvbabi.overmail.server.database.models.EmailArchiveAction
+import es.jvbabi.overmail.server.database.models.EmailRecipient
+import es.jvbabi.overmail.server.database.models.EmailRecipientType
 import es.jvbabi.overmail.server.database.models.EmailSearchEntries
 import es.jvbabi.overmail.server.database.models.EmailUser
+import es.jvbabi.overmail.server.database.models.EmailUsers
 import es.jvbabi.overmail.server.database.models.ImapAccount
 import es.jvbabi.overmail.server.database.models.User
 import es.jvbabi.overmail.server.http.api.installApiErrorHandling
@@ -27,6 +30,7 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -125,6 +129,79 @@ class EmailSearchTest {
     }
 
     @Test
+    fun `a prefix says whether the word is the sender or a recipient`() = testApplication {
+        setUp()
+        val anna = addPerson("anna@example.com")
+        val from = addMail("Plan", sender = "Anna Berg", senderId = anna)
+        val to = addMail("Plan", to = mapOf(anna to "Anna Berg"))
+        val about = addMail("Anna hat einen Plan")
+
+        assertEquals(setOf(from, to, about), search("plan anna").map { it.id() }.toSet())
+        assertEquals(listOf(from), search("plan von:anna").map { it.id() })
+        assertEquals(listOf(from), search("From: anna plan").map { it.id() })
+        assertEquals(listOf(to), search("an:anna").map { it.id() })
+        // A filter is not the word a mail may lack.
+        assertEquals(0, search("plan von:anna hat einen").count { it.id() == about })
+    }
+
+    @Test
+    fun `people narrow a search down`() = testApplication {
+        setUp()
+        val anna = addPerson("anna@example.com")
+        val ben = addPerson("ben@example.com")
+        val from = addMail("Plan", senderId = anna, to = mapOf(ben to null), sent = "2026-01-03T00:00:00Z")
+        val to = addMail("Plan", to = mapOf(anna to null), sent = "2026-01-02T00:00:00Z")
+        val both = addMail("Urlaub", to = mapOf(anna to null, ben to null), sent = "2026-01-01T00:00:00Z")
+        addMail("Plan")
+
+        suspend fun found(vararg people: Pair<String, String>, query: String = "") =
+            search(query, people = people.toMap()).map { it.id() }
+
+        assertEquals(listOf(from), found("from" to "$anna,$ben"))
+        assertEquals(listOf(to, both), found("to" to "$anna"))
+        assertEquals(listOf(both), found("to" to "$anna,$ben"))
+        assertEquals(listOf(from, to, both), found("with" to "$anna"))
+        assertEquals(listOf(from, to), found("with" to "$anna", query = "plan"))
+        // A prefix nobody is behind yet does not take the filter away.
+        assertEquals(listOf(from), found("from" to "$anna", query = "von:"))
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/emails/search?from=anna").status)
+    }
+
+    @Test
+    fun `people are found by what a search ends with`() = testApplication {
+        setUp()
+        val anna = addPerson("a.berg@example.com")
+        val ben = addPerson("ben@example.com")
+        addPerson("silent@example.com")
+        repeat(2) { addMail("Plan", sender = "Anna Berg", senderId = anna) }
+        addMail("Plan", sender = "The Sender", to = mapOf(ben to "Ben Anders"))
+
+        assertEquals(2 to listOf(anna), people("abrechnung 2026 anna berg"))
+        assertEquals(1 to listOf(anna), people("plan ann"))
+        // Somebody who was only ever written to, and somebody found by the address alone.
+        assertEquals(1 to listOf(ben), people("anders"))
+        assertEquals(1 to listOf(anna), people("a.berg@example.com"))
+        assertEquals(1 to listOf(anna), people("plan bergg"))
+        // The longer ending with a typo, not "berg" alone.
+        assertEquals(2 to listOf(anna), people("plan annna berg"))
+        assertEquals(0 to emptyList(), people("xylophon"))
+        // Nobody there is no mail with.
+        assertEquals(0 to emptyList(), people("silent"))
+        assertEquals(listOf(anna), people("").second.take(1))
+    }
+
+    @Test
+    fun `an address many people write through is none of them`() = testApplication {
+        setUp()
+        val github = addPerson("notifications@example.org")
+        repeat(11) { addMail("Push $it", sender = "GitHub", senderId = github) }
+        addMail("Push", sender = "Zacharias", senderId = github)
+
+        assertEquals(0 to emptyList(), people("zacharias"))
+        assertEquals(1 to listOf(github), people("github"))
+    }
+
+    @Test
     fun `nothing typed is the newest mails, and only signs are nothing found`() = testApplication {
         setUp()
         val older = addMail("Eins", sent = "2026-01-01T00:00:00Z")
@@ -154,13 +231,32 @@ class EmailSearchTest {
         assertEquals(listOf(old), search("alt").map { it.id() })
     }
 
-    private suspend fun ApplicationTestBuilder.search(query: String, limit: String? = null): List<JsonObject> {
+    private suspend fun ApplicationTestBuilder.search(
+        query: String,
+        limit: String? = null,
+        people: Map<String, String> = emptyMap(),
+    ): List<JsonObject> {
         val response = client.get("/api/emails/search") {
             parameter("query", query)
             if (limit != null) parameter("limit", limit)
+            people.forEach { (name, ids) -> parameter(name, ids) }
         }
         assertEquals(HttpStatusCode.OK, response.status)
         return Json.parseToJsonElement(response.bodyAsText()).jsonObject["emails"]!!.jsonArray.map { it.jsonObject }
+    }
+
+    private suspend fun ApplicationTestBuilder.people(query: String): Pair<Int, List<Uuid>> {
+        val response = client.get("/api/emails/search/people") { parameter("query", query) }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        return body["words"]!!.jsonPrimitive.int to body["people"]!!.jsonArray.map { it.jsonObject.id() }
+    }
+
+    private suspend fun addPerson(address: String): Uuid = database.query {
+        EmailUser.new {
+            user = signedIn
+            this.address = address
+        }.id.value
     }
 
     private fun JsonObject.id() = Uuid.parse(this["id"]!!.jsonPrimitive.content)
@@ -172,19 +268,29 @@ class EmailSearchTest {
         text: String? = null,
         html: String? = null,
         sent: String = "2026-05-01T10:00:00Z",
+        senderId: Uuid? = null,
+        to: Map<Uuid, String?> = emptyMap(),
         indexed: Boolean = true,
     ): Uuid {
         val id = database.query {
-            Email.new {
+            val mail = Email.new {
                 imapAccount = ImapAccount.all().first { it.user.id == signedIn.id }
-                this.sender = EmailUser.all().first { it.user.id == signedIn.id }
+                this.sender = if (senderId != null) EmailUser[senderId]
+                else EmailUser.find { EmailUsers.address eq "sender@example.com" }.first { it.user.id == signedIn.id }
                 senderName = sender
                 this.subject = subject
                 this.sent = Instant.parse(sent)
                 rawContent = ByteArray(0)
                 textContent = text
                 htmlContent = html
-            }.id.value
+            }
+            for ((person, name) in to) EmailRecipient.new {
+                email = mail
+                emailUser = EmailUser[person]
+                this.name = name
+                type = EmailRecipientType.RECIPIENT
+            }
+            mail.id.value
         }
         if (indexed) EmailSearchIndexer(database).index(id)
         return id
@@ -217,7 +323,12 @@ class EmailSearchTest {
             installApiErrorHandling()
             install(Authentication) { alwaysSignedIn() }
             install(Koin) { modules(module { single<OvermailDatabase> { database } }) }
-            routing { route("/api/emails/search") { emailSearch() } }
+            routing {
+                route("/api/emails/search") {
+                    emailSearch()
+                    route("/people") { peopleSearch() }
+                }
+            }
         }
     }
 

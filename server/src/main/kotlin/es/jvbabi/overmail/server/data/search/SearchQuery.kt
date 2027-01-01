@@ -5,8 +5,11 @@ internal enum class HitQuality(val weight: Double) {
     Whole(1.0), Beginning(0.85), Inside(0.6), Typo(0.3)
 }
 
-/** One word somebody typed. */
-internal class SearchTerm(val typed: String, val folded: String) {
+/** Where a term typed behind a prefix has to be: `von:anna`, `an:anna`. */
+internal enum class SearchScope { Sender, Recipients }
+
+/** One word somebody typed; without a [scope] it may be anywhere in the mail. */
+internal class SearchTerm(val typed: String, val folded: String, val scope: SearchScope? = null) {
     /** From four letters on a part of a word will do; "ag" is in every second one. */
     val matchesInside: Boolean = folded.length >= 4
 
@@ -30,13 +33,28 @@ internal class SearchTerm(val typed: String, val folded: String) {
 /** A text with the stretches that were searched for. */
 data class Highlighted(val text: String, val matches: List<IntRange>)
 
-/** What somebody typed, as the terms it is made of. */
-class SearchQuery(typed: String) {
+/**
+ * What somebody typed, as the terms it is made of. With [prefixes], a word behind `von:` or `from:`
+ * has to be in the sender and one behind `an:` or `to:` in the recipients; without, they are words
+ * like any other.
+ */
+class SearchQuery(typed: String, prefixes: Boolean = true) {
     internal val terms: List<SearchTerm> = typed.presentable().let { text ->
+        val scoped = if (prefixes) PREFIX.findAll(text).toList() else emptyList()
         text.searchWords()
             .filter { it.folded.length <= MAX_WORD_LENGTH }
-            .map { SearchTerm(text.substring(it.start, it.end), it.folded) }
-            .distinctBy { it.folded }
+            .mapNotNull { word ->
+                val prefix = scoped.firstOrNull { word.start in it.range }
+                // The prefix itself says where to look, not what for.
+                if (prefix != null && word.start < prefix.groups[2]!!.range.first) return@mapNotNull null
+                val scope = when (prefix?.groupValues?.get(1)?.lowercase()) {
+                    null -> null
+                    "von", "from" -> SearchScope.Sender
+                    else -> SearchScope.Recipients
+                }
+                SearchTerm(text.substring(word.start, word.end), word.folded, scope)
+            }
+            .distinctBy { it.folded to it.scope }
             .take(MAX_TERMS)
             .toList()
     }
@@ -44,10 +62,13 @@ class SearchQuery(typed: String) {
     /** Whether there is nothing to search for. */
     val isEmpty: Boolean get() = terms.isEmpty()
 
-    /** Marks the terms in [text]. The [corrected] ones are marked where a word is merely close to them. */
-    fun highlight(text: String, corrected: Set<String>): Highlighted {
+    /**
+     * Marks the terms in [text]. The [corrected] ones are marked where a word is merely close to
+     * them, and those that are only meant for the sender where the text [isSender].
+     */
+    fun highlight(text: String, corrected: Set<String>, isSender: Boolean = false): Highlighted {
         val shown = text.presentable()
-        return Highlighted(shown, hits(shown, corrected).map { it.range }.merged())
+        return Highlighted(shown, hits(shown, corrected, isSender).map { it.range }.merged())
     }
 
     /**
@@ -92,11 +113,12 @@ class SearchQuery(typed: String) {
 
     private class Hit(val term: SearchTerm, val quality: HitQuality, val range: IntRange)
 
-    private fun hits(text: String, corrected: Set<String>): List<Hit> {
+    private fun hits(text: String, corrected: Set<String>, isSender: Boolean = false): List<Hit> {
+        val wanted = terms.filter { it.scope == null || (isSender && it.scope == SearchScope.Sender) }
         val hits = mutableListOf<Hit>()
         for (word in text.searchWords()) {
             if (word.folded.length > MAX_WORD_LENGTH) continue
-            for (term in terms) {
+            for (term in wanted) {
                 val quality = term.qualityOf(word.folded, typos = term.typed in corrected) ?: continue
                 val range = if (quality == HitQuality.Typo) word.start until word.end
                 else word.folded.indexOf(term.folded).let { at -> word.range(at, at + term.folded.length) }
@@ -112,6 +134,9 @@ class SearchQuery(typed: String) {
 
         const val EXCERPT_LENGTH = 180
         const val EXCERPT_LEAD = 40
+
+        /** The word behind it may be a space away, and may not have been typed yet. */
+        val PREFIX = Regex("""(?<![\p{L}\p{N}])(von|from|an|to):\s*(\S*)""", RegexOption.IGNORE_CASE)
     }
 }
 

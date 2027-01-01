@@ -1,8 +1,10 @@
 package es.jvbabi.overmail.server.data.search
 
 import es.jvbabi.overmail.server.database.models.Email
+import es.jvbabi.overmail.server.database.models.EmailRecipients
 import es.jvbabi.overmail.server.database.models.EmailSearchEntries
 import es.jvbabi.overmail.server.database.models.EmailSearchWords
+import es.jvbabi.overmail.server.database.models.EmailUser
 import es.jvbabi.overmail.server.database.models.Emails
 import es.jvbabi.overmail.server.database.models.ImapAccounts
 import es.jvbabi.overmail.server.database.models.User
@@ -15,11 +17,14 @@ import org.jetbrains.exposed.v1.core.alias
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.charLength
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.exists
 import org.jetbrains.exposed.v1.core.greaterEq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.intLiteral
 import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import kotlin.math.exp
 import kotlin.time.Clock
 import kotlin.time.DurationUnit
@@ -35,7 +40,38 @@ data class EmailMatch(
 )
 
 /**
- * The mails of [userId] that answer [query], best first. Spam is left out.
+ * The people a search is narrowed down to, as address book entries. All of them together: a mail
+ * has one sender, so any of [from] will do, while [to] and [with] ask for every one of theirs.
+ */
+data class SearchPeople(
+    val from: Set<EmailUser.Id> = emptySet(),
+    /** In any of the header fields -- To, Cc and Bcc alike. */
+    val to: Set<EmailUser.Id> = emptySet(),
+    /** As the sender or a recipient. */
+    val with: Set<EmailUser.Id> = emptySet(),
+) {
+    val isEmpty: Boolean get() = from.isEmpty() && to.isEmpty() && with.isEmpty()
+
+    /** Correlates on [Emails], so it goes into the `where` of a query over that table. */
+    fun predicate(): Op<Boolean> {
+        var predicate: Op<Boolean> = Op.TRUE
+        if (from.isNotEmpty()) predicate = predicate and (Emails.sender inList from)
+        for (person in to) predicate = predicate and isRecipient(person)
+        for (person in with) predicate = predicate and ((Emails.sender eq person) or isRecipient(person))
+        return predicate
+    }
+
+    // Exists rather than a join: somebody in To and Cc would put the mail in the results twice.
+    private fun isRecipient(person: EmailUser.Id): Op<Boolean> = exists(
+        EmailRecipients.selectAll().where {
+            (EmailRecipients.email eq Emails.id) and (EmailRecipients.emailUser eq person)
+        }
+    )
+}
+
+/**
+ * The mails of [userId] that answer [query] and are from and to [people], best first. Spam is left
+ * out.
  *
  * A mail is one text here: the words may be spread over its subject, sender, recipients,
  * attachment names, body and the month it was sent in, in any order. Where a word was found only
@@ -45,23 +81,30 @@ data class EmailMatch(
  * [limit] mails:
  * 1. every word, as a word, the beginning of one or a part of one
  * 2. the same, with the typos corrected -- of a word hardly any mail knows, see [corrections]
- * 3. from three words on, all but one of them
+ * 3. from three words on, all but one of them -- never one that was asked of the sender or the
+ *    recipients, which is a filter
  *
  * What has every word as it was typed stands before anything else, so neither a correction nor an
  * incomplete match ever crowds it out, and the usual search stays at the first question.
  */
-fun searchEmails(userId: User.Id, query: SearchQuery, limit: Int, now: Instant = Clock.System.now()): List<EmailMatch> {
+fun searchEmails(
+    userId: User.Id,
+    query: SearchQuery,
+    limit: Int,
+    people: SearchPeople = SearchPeople(),
+    now: Instant = Clock.System.now(),
+): List<EmailMatch> {
     val terms = query.terms
     if (terms.isEmpty()) return emptyList()
 
-    var found = candidates(userId, terms, corrections = emptyMap(), missingAllowed = false)
+    var found = candidates(userId, people, terms, corrections = emptyMap(), missingAllowed = false)
     // A word inside of others is a weak answer -- "rechung" is in every "Unterbrechung" -- and no
     // reason not to look for what else it may have been meant to be.
     if (found.count { it.beginsWithEveryTerm } < limit) {
         val corrections = corrections(userId, terms)
-        if (corrections.isNotEmpty()) found = candidates(userId, terms, corrections, missingAllowed = false)
-        if (found.size < limit && terms.size >= MIN_TERMS_TO_MISS_ONE) {
-            found = candidates(userId, terms, corrections, missingAllowed = true)
+        if (corrections.isNotEmpty()) found = candidates(userId, people, terms, corrections, missingAllowed = false)
+        if (found.size < limit && terms.count { it.scope == null } >= MIN_TERMS_TO_MISS_ONE) {
+            found = candidates(userId, people, terms, corrections, missingAllowed = true)
         }
     }
 
@@ -123,25 +166,34 @@ private class Candidate(
     }
 }
 
-private enum class Field(val weight: Double) {
-    Subject(3.0), Sender(2.5), Details(1.2), Content(1.0), Sent(0.6)
+private enum class Field(val weight: Double, val scope: SearchScope? = null) {
+    Subject(3.0), Sender(2.5, SearchScope.Sender), Details(1.2, SearchScope.Recipients), Content(1.0), Sent(0.6)
 }
 
 private fun candidates(
     userId: User.Id,
+    people: SearchPeople,
     terms: List<SearchTerm>,
     corrections: Map<SearchTerm, List<String>>,
     missingAllowed: Boolean,
 ): List<Candidate> {
     val content = EmailSearchEntries.content
     val present = terms.map { term ->
-        corrections[term].orEmpty().fold<String, Op<Boolean>>(content like term.pattern()) { any, word ->
-            any or (content like (if (term.isOpen) "% $word%" else "% $word %"))
+        val patterns = listOf(term.pattern()) +
+            corrections[term].orEmpty().map { word -> if (term.isOpen) "% $word%" else "% $word %" }
+        val anywhere = patterns.map<String, Op<Boolean>> { content like it }.reduce { any, one -> any or one }
+        val column = when (term.scope) {
+            null -> return@map anywhere
+            SearchScope.Sender -> EmailSearchEntries.sender
+            SearchScope.Recipients -> EmailSearchEntries.details
         }
+        // Of both: the content has the index, and holds every field.
+        anywhere and patterns.map<String, Op<Boolean>> { column like it }.reduce { any, one -> any or one }
     }
     val condition = if (!missingAllowed) present.reduce { all, one -> all and one }
     // Written out as "all but this one" for each: a count of what is there could not use the index.
     else terms.indices
+        .filter { terms[it].scope == null }
         .map { left -> present.filterIndexed { index, _ -> index != left }.reduce { all, one -> all and one } }
         .reduce { any, one -> any or one }
 
@@ -149,6 +201,8 @@ private fun candidates(
     // that passes without the term as it was typed has one of its corrections, which needs no
     // asking -- unless it may lack the term altogether.
     val qualities = terms.mapIndexed { index, term ->
+        // Where a term with a scope was found is in the short fields, which are read anyway.
+        if (term.scope != null) return@mapIndexed intLiteral(NOT_FOUND).alias("quality_$index")
         val case = Case()
             .When(content like "% ${term.folded} %", intLiteral(HitQuality.Whole.ordinal))
             .When(content like "% ${term.folded}%", intLiteral(HitQuality.Beginning.ordinal))
@@ -175,7 +229,7 @@ private fun candidates(
         .innerJoin(Emails)
         .innerJoin(ImapAccounts)
         .select(columns)
-        .where { (ImapAccounts.user eq userId) and emailIsNotSpam() and condition }
+        .where { (ImapAccounts.user eq userId) and emailIsNotSpam() and people.predicate() and condition }
         .orderBy(Emails.sent, SortOrder.DESC)
         .limit(MAX_CANDIDATES)
         .map { row ->
@@ -191,6 +245,7 @@ private fun candidates(
                 hits = terms.mapIndexed { index, term ->
                     val hits = HashMap<Field, HitQuality>()
                     for ((field, words) in fields) {
+                        if (term.scope != null && term.scope != field.scope) continue
                         words.mapNotNull { word -> term.qualityOf(word, typos = term in corrections) }
                             .minOrNull()
                             ?.let { hits[field] = it }

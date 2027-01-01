@@ -297,7 +297,7 @@ jobs:
   # An ad hoc IPA, see app/ios/fastlane/Fastfile. It installs on the phones registered with the
   # Apple team, which is what a release for personal use needs.
   build-ios:
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS]
     needs: [setup]
     if: needs.setup.outputs.build_app == 'true'
     steps:

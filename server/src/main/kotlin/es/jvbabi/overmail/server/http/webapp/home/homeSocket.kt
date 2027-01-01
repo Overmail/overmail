@@ -6,6 +6,7 @@ import es.jvbabi.overmail.server.database.OvermailDatabase
 import es.jvbabi.overmail.server.database.models.Emails
 import es.jvbabi.overmail.server.database.models.ImapAccounts
 import es.jvbabi.overmail.server.database.models.emailIsNotArchived
+import es.jvbabi.overmail.server.http.api.queryParameter
 import es.jvbabi.overmail.server.http.api.requireAuthenticatedUser
 import es.jvbabi.overmail.server.http.clientWebSocket
 import io.ktor.server.auth.authenticate
@@ -30,14 +31,14 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.core.Expression
+import org.jetbrains.exposed.v1.core.QueryBuilder
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.less
-import org.jetbrains.exposed.v1.datetime.Date
-import org.jetbrains.exposed.v1.datetime.Year
 import org.jetbrains.exposed.v1.jdbc.select
 import org.koin.ktor.ext.get
 
@@ -62,10 +63,13 @@ private val json = Json { ignoreUnknownKeys = true }
  * arriving, being archived, unarchived or filed as spam:
  *
  * - the size of the mailbox, which is sent on connect,
- * - the mails per day of a year, for the heatmap. The current year (the server's) is sent on
- *   connect as well;
+ * - the mails per day of a year, for the heatmap. The current year is sent on connect as well;
  *   any other year is sent once the client asks for it and then stays subscribed for as long as
  *   this socket lives.
+ *
+ * Days and years are the client's: it names its zone with `?time_zone=Europe/Berlin`. Without one,
+ * or with one nobody knows, they are the server's -- refusing would only have the client reconnect
+ * with the same zone forever.
  *
  * Everything is re-read rather than adjusted by a delta: what is in the mailbox is a query over
  * an event log (see `emailIsNotArchived`), and a client that missed one message would otherwise
@@ -77,6 +81,7 @@ fun Route.homeSocket() {
             val database = application.get<OvermailDatabase>()
             val mailNotifier = application.get<MailNotifier>()
             val user = call.requireAuthenticatedUser()
+            val zone = clientTimeZone(call.queryParameter("time_zone"))
 
             // Two coroutines write here: the loop below, when a year is asked for, and the
             // subscription, when something moved. The lock keeps one from sending a year the
@@ -105,22 +110,14 @@ fun Route.homeSocket() {
              * Grouped in the database rather than over loaded mails -- a year of a busy mailbox
              * is tens of thousands of rows and all that is wanted is one number per day.
              *
-             * Days are the server's days. `sent` is stored as a local timestamp, so that is what
-             * the database groups by -- and the year window has to be cut in the same zone, or a
-             * mail sent in the hours around new year falls into one year's window while being
-             * grouped under the other's date and shows up in neither graph. A user in another
-             * zone sees the server's day boundaries; the way out of that is the client sending
-             * its own zone, not a second zone in here.
+             * Days are the client's days, see [sentInZone]. The year window is cut in the same zone,
+             * or a mail sent in the hours around new year falls into one year's window while being
+             * grouped under the other's date and shows up in neither graph.
              */
             suspend fun mailGraph(year: Int): HomeServerMessage.MailGraph = database.query {
-                val zone = TimeZone.currentSystemDefault()
                 val from = LocalDate(year, 1, 1).atStartOfDayIn(zone)
                 val until = LocalDate(year + 1, 1, 1).atStartOfDayIn(zone)
-                // Suppressed, not outdated: kotlinx' `Instant` is a typealias of the one in
-                // `kotlin.time` now, which makes the deprecated overload and its replacement the
-                // same signature, and the call lands on the deprecated one.
-                @Suppress("DEPRECATION")
-                val day = Date(Emails.sent)
+                val day = sentInZone(zone, "YYYY-MM-DD")
                 val mails = Emails.id.count()
 
                 // The range is on the column itself and not on the day of it, so the index over
@@ -133,17 +130,16 @@ fun Route.homeSocket() {
                                 (Emails.sent less until)
                     }
                     .groupBy(day)
-                    .associate { row -> row[day].toString() to row[mails].toInt() }
+                    .associate { row -> row[day] to row[mails].toInt() }
 
-                @Suppress("DEPRECATION")
-                val mailYear = Year(Emails.sent)
+                val mailYear = sentInZone(zone, "YYYY")
                 val availableYears = (Emails innerJoin ImapAccounts)
                     .select(mailYear)
                     .where { ImapAccounts.user eq user.id }
                     .groupBy(mailYear)
                     // Only so the answer reads as a calendar does; nothing depends on the order.
                     .orderBy(mailYear, SortOrder.ASC)
-                    .map { row -> row[mailYear] }
+                    .map { row -> row[mailYear].toInt() }
 
                 HomeServerMessage.MailGraph(year = year, availableYears = availableYears, days = days)
             }
@@ -176,7 +172,7 @@ fun Route.homeSocket() {
                     .onSubscription {
                         sending.withLock {
                             sendMailboxCount()
-                            sendMailGraph(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).year)
+                            sendMailGraph(Clock.System.now().toLocalDateTime(zone).year)
                         }
                     }
                     // What is counted here is where mails sit: how many are in the mailbox, and
@@ -205,6 +201,26 @@ fun Route.homeSocket() {
                 }
             }
         }
+    }
+}
+
+private fun clientTimeZone(id: String?): TimeZone =
+    // Only names off the list: `TimeZone.of` also takes offsets, whose sign Postgres reads the other
+    // way round, and the name ends up in the sql.
+    if (id != null && id in TimeZone.availableZoneIds) TimeZone.of(id) else TimeZone.currentSystemDefault()
+
+/**
+ * `Emails.sent` as the clock in [zone] shows it, formatted by the database with [pattern].
+ *
+ * `sent` is stored in the server's local time, which is also the zone of the database session, so
+ * the cast turns it back into the instant it was. Written into the sql rather than bound: Postgres
+ * does not recognise the selected expression in the `GROUP BY` when both carry a parameter.
+ */
+private fun sentInZone(zone: TimeZone, pattern: String) = object : Expression<String>() {
+    override fun toQueryBuilder(queryBuilder: QueryBuilder) = queryBuilder {
+        append("TO_CHAR(CAST(")
+        append(Emails.sent)
+        append(" AS TIMESTAMP WITH TIME ZONE) AT TIME ZONE '${zone.id}', '$pattern')")
     }
 }
 

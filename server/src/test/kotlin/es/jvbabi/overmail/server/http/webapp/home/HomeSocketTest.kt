@@ -105,8 +105,10 @@ class HomeSocketTest {
         socket.close()
     }
 
-    private suspend fun ApplicationTestBuilder.openSocket(): WebSocketSession =
-        createClient { install(ClientWebSockets) }.webSocketSession("/api/webapp/home/socket")
+    private suspend fun ApplicationTestBuilder.openSocket(timeZone: String? = null): WebSocketSession =
+        createClient { install(ClientWebSockets) }.webSocketSession("/api/webapp/home/socket") {
+            timeZone?.let { url.parameters.append("time_zone", it) }
+        }
 
     /** The next message of [type], or a failure if the socket stays quiet. */
     private suspend fun WebSocketSession.next(type: String): JsonObject =
@@ -200,6 +202,41 @@ class HomeSocketTest {
         val graph = socket.nextGraph()
         assertEquals(2020, graph["year"]!!.jsonPrimitive.int)
         assertEquals(mapOf("2020-06-15" to 2), graph.days())
+        socket.close()
+    }
+
+    @Test
+    fun `days and years are those of the client's zone`() = testApplication {
+        setUp()
+        installRoute()
+        // New year in Kiritimati (+14), still the old year in Pago Pago (-11). Whatever zone this
+        // runs in, one of the two disagrees with it.
+        addMail(Instant.parse("2020-12-31T12:00:00Z"), "Happy new year")
+
+        val ahead = openSocket("Pacific/Kiritimati")
+        ahead.nextGraph()
+        ahead.requestYear(2021)
+        val newYear = ahead.nextGraph()
+        assertEquals(mapOf("2021-01-01" to 1), newYear.days())
+        assertEquals(2021, newYear["available_years"]!!.jsonArray.first().jsonPrimitive.int)
+        ahead.close()
+
+        val behind = openSocket("Pacific/Pago_Pago")
+        behind.nextGraph()
+        behind.requestYear(2020)
+        val oldYear = behind.nextGraph()
+        assertEquals(mapOf("2020-12-31" to 1), oldYear.days())
+        assertEquals(2020, oldYear["available_years"]!!.jsonArray.first().jsonPrimitive.int)
+        behind.close()
+    }
+
+    @Test
+    fun `an unknown zone falls back to the server's`() = testApplication {
+        setUp()
+        installRoute()
+
+        val socket = openSocket("Mars/Olympus' OR 1=1")
+        assertEquals(mapOf(today to 3), socket.nextGraph().days())
         socket.close()
     }
 

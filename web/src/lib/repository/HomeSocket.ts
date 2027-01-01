@@ -2,6 +2,12 @@ import {ReconnectingSocket, type SocketLike} from "$lib/repository/ReconnectingS
 
 const ENDPOINT = "/api/webapp/home/socket";
 
+/** The heatmap's days are the reader's days, so the server has to know their zone. */
+function endpoint(): string {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return `${ENDPOINT}?${new URLSearchParams({time_zone: timeZone})}`;
+}
+
 /** One year of the heatmap, as it comes off the socket. */
 export type MailGraph = {
     year: number;
@@ -49,7 +55,7 @@ export class HomeSocket {
         reconnectDelays?: number[];
     }) {
         this.socket = new ReconnectingSocket<HomeServerMessage>({
-            url: ENDPOINT,
+            url: endpoint(),
             open: config.open,
             reconnectDelays: config.reconnectDelays,
             onOpen: () => this.years.forEach((year) => this.request(year)),

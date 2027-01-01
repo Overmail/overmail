@@ -46,10 +46,12 @@ function socket() {
     const opened: FakeSocket[] = [];
     const counts: number[] = [];
     const graphs: MailGraph[] = [];
+    const urls: string[] = [];
     const home = new HomeSocket({
         onMailboxCount: (count) => counts.push(count),
         onMailGraph: (graph) => graphs.push(graph),
-        open: () => {
+        open: (url) => {
+            urls.push(url);
             const fake = new FakeSocket();
             opened.push(fake);
             return fake;
@@ -57,7 +59,7 @@ function socket() {
         // No waiting in a test; the delays themselves are a constant, not behaviour.
         reconnectDelays: [1],
     });
-    return {home, opened, counts, graphs, latest: () => opened[opened.length - 1]};
+    return {home, opened, counts, graphs, urls, latest: () => opened[opened.length - 1]};
 }
 
 /** Long enough for a reconnect scheduled with a 1ms delay. */
@@ -176,4 +178,14 @@ test("asks for every year again after a reconnect", async () => {
         {type: "request.mail_graph", year: 2024},
         {type: "request.mail_graph", year: 2023},
     ]);
+});
+
+test("tells the server the reader's time zone", () => {
+    const {home, urls} = socket();
+
+    home.start();
+
+    const url = new URL(urls[0], "http://localhost");
+    expect(url.pathname).toBe("/api/webapp/home/socket");
+    expect(url.searchParams.get("time_zone")).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
 });

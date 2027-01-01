@@ -22,6 +22,7 @@ use data_url::DataUrl;
 use markup5ever::{QualName, local_name, ns};
 use peniko::Fill;
 use peniko::kurbo::Rect;
+use style::computed_values::visibility::T as Visibility;
 use style::values::computed::Size;
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
 use taffy::{CoreStyle as _, Overflow};
@@ -89,6 +90,17 @@ tr, td, th { height: auto !important; }\
 /// The width mails with a fixed layout are typically designed for, in css px.
 const DESIGN_WIDTH: f32 = 640.0;
 
+/// The margin a mail without one of its own gets, in css px of the screen: the app's, which the
+/// header above the mail and a mail in plain text have as well.
+const INSET: f32 = 24.0;
+
+/// From where on the margin of a mail counts as one of its own, in css px of the screen. More than
+/// the 8 px every html page has that says nothing about it.
+const OWN_INSET: f32 = 10.0;
+
+/// Text this small, in css px, is there to be hidden.
+const UNSEEN_FONT_SIZE: f32 = 2.0;
+
 /// How many characters a word has at least to be broken anywhere, see [break_long_words].
 const LONG_WORD: usize = 30;
 
@@ -100,13 +112,17 @@ const LEAST_ZOOM: f32 = 0.4;
 
 /// Styles and lays [document] out until its size settles -- the images come in as messages, taken
 /// up by the next pass -- and returns how wide and tall its content is, in css px. What overflows
-/// counts: a float or a positioned box hangs out of the root's own box, and would be cut off.
-fn settle(document: &mut HtmlDocument) -> (f32, f32) {
+/// counts: a float or a positioned box hangs out of the root's own box, and would be cut off; the
+/// [padding] on the right is kept free of it.
+fn settle(document: &mut HtmlDocument, padding: f32) -> (f32, f32) {
     let mut size = (f32::NAN, f32::NAN);
     for _ in 0..6 {
         document.resolve(0.0);
         let root = document.as_ref().root_element();
-        let settled = (root.scroll_width().max(right_edge(root, 0.0)), root.scroll_height());
+        let content = root.layout_children.borrow().iter().flatten()
+            .map(|&id| right_edge(root.with(id), 0.0) + padding)
+            .fold(0.0, f32::max);
+        let settled = (root.scroll_width().max(right_edge(root, 0.0)).max(content), root.scroll_height());
         if settled == size {
             break;
         }
@@ -285,6 +301,49 @@ fn right_edge(node: &Node, left: f32) -> f32 {
     in_flow.chain(out_of_flow).fold(own, |right, child| right.max(right_edge(child, left)))
 }
 
+/// How far the text of [document] keeps from the edges of the mail, in css px: the least distance
+/// of any line, left or right. [scale] is the device px per css px it was laid out at.
+///
+/// The text rather than the boxes: a mail may well colour its background or show a picture from
+/// edge to edge, and has its own margin all the same. What nobody sees -- the preview line of a
+/// newsletter, in a box without a height -- does not count. Endless for a mail without text.
+fn text_inset(document: &HtmlDocument, scale: f32) -> f32 {
+    fn visit(node: &Node, left: f32, width: f32, scale: f32) -> f32 {
+        let layout = node.final_layout();
+        let left = left + layout.location.x;
+        if let Some(style) = node.primary_styles() {
+            let clips = node.layout_style().overflow().x != Overflow::Visible;
+            let unseen = style.clone_opacity() == 0.0
+                || style.clone_visibility() != Visibility::Visible
+                || style.clone_font_size().computed_size().px() <= UNSEEN_FONT_SIZE
+                || (clips && (layout.size.height <= 1.0 || layout.size.width <= 1.0));
+            if unseen {
+                return f32::INFINITY;
+            }
+        }
+        let mut inset = f32::INFINITY;
+        if let Some(text) = node.element_data().and_then(|element| element.inline_layout_data.as_deref()) {
+            let start = left + layout.border.left + layout.padding.left;
+            for line in text.layout.lines() {
+                let metrics = line.metrics();
+                let has_text = text.text.get(line.text_range())
+                    .is_some_and(|text| text.chars().any(|c| c.is_alphanumeric()));
+                if !has_text {
+                    continue;
+                }
+                let from = start + metrics.offset / scale;
+                let to = from + (metrics.advance - metrics.hanging_advance) / scale;
+                inset = inset.min(from).min(width - to);
+            }
+        }
+        node.layout_children.borrow().iter().flatten()
+            .fold(inset, |inset, &id| inset.min(visit(node.with(id), left, width, scale)))
+    }
+
+    let root = document.as_ref().root_element();
+    visit(root, 0.0, root.final_layout().size.width, scale).max(0.0)
+}
+
 /// A viewport [css_width] css px wide and [aspect] times as tall, rendered [width] device px wide.
 fn viewport(width: u32, css_width: f32, aspect: f32) -> Viewport {
     let height = (width as f32 * aspect).round() as u32;
@@ -319,14 +378,17 @@ fn break_long_words(document: &mut HtmlDocument) {
 /// A document laid out, and how much room its content takes, in css px.
 struct LaidOut {
     document: HtmlDocument,
+    /// What it was given on either side.
+    padding: f32,
     content_width: f32,
     content_height: f32,
 }
 
 impl LaidOut {
     /// [html] laid out [css_width] css px wide, to be rendered [width] device px wide. With [fit],
-    /// what is wider than that is made to fit, as far as that leaves it readable.
-    fn new(html: &str, width: u32, css_width: f32, aspect: f32, fit: bool) -> LaidOut {
+    /// what is wider than that is made to fit, as far as that leaves it readable. [padding] is left
+    /// free on either side.
+    fn new(html: &str, width: u32, css_width: f32, aspect: f32, padding: f32, fit: bool) -> LaidOut {
         // Every time made anew from the same html, so its nodes have the same ids, and given the
         // styles before it is laid out, see set_styles.
         let lay_out = |styles: &[&[(NodeId, String)]]| {
@@ -340,9 +402,14 @@ impl LaidOut {
                 },
             );
             break_long_words(&mut document);
+            if padding > 0.0 {
+                // Around the body, not in it: a body as wide as 100% would grow by it.
+                let root = document.as_ref().root_element().id;
+                set_styles(&mut document, &[(root, format!("padding: 0 {padding}px !important"))]);
+            }
             styles.iter().for_each(|styles| set_styles(&mut document, styles));
-            let (content_width, content_height) = settle(&mut document);
-            LaidOut { document, content_width, content_height }
+            let (content_width, content_height) = settle(&mut document, padding);
+            LaidOut { document, padding, content_width, content_height }
         };
         let fits = |laid_out: &LaidOut| laid_out.content_width <= css_width + 0.5;
 
@@ -355,8 +422,9 @@ impl LaidOut {
             return plain;
         }
 
-        let images = fit_images(&plain.document, css_width);
-        let boxes = boxes_wider_than(&plain.document, css_width);
+        let room = css_width - 2.0 * padding;
+        let images = fit_images(&plain.document, room);
+        let boxes = boxes_wider_than(&plain.document, room);
         if images.is_empty() && boxes.is_empty() {
             return plain;
         }
@@ -393,18 +461,33 @@ impl Mail {
     /// As wide as the screen where the mail can be, so its text is as large as it asks for. A mail
     /// that does not fit is zoomed out, and one that needs [DESIGN_WIDTH] or more gets that width
     /// from the start: it is made for it, and squeezing it only breaks it.
+    ///
+    /// Its text keeps clear of the edges of the screen: where a mail does not see to that itself,
+    /// it gets the margin the app gives its own text.
     pub fn open(html: &str, css_width: u32, viewport_height: u32, scale: f32) -> Mail {
-        let width = (css_width as f32 * scale).round() as u32;
-        let aspect = viewport_height as f32 / css_width as f32;
-
-        let mut css_width = css_width as f32;
         let html = format!("{FIXES}{html}");
-        let mut laid_out = LaidOut::new(&html, width, css_width, aspect, css_width < DESIGN_WIDTH);
+        let screen = css_width as f32;
+        let width = (screen * scale).round() as u32;
+        let aspect = viewport_height as f32 / screen;
+
+        let mail = Mail::lay_out(&html, width, screen, aspect, 0.0);
+        let inset = text_inset(&mail.document, mail.scale) * mail.scale / scale;
+        if inset >= OWN_INSET {
+            return mail;
+        }
+        Mail::lay_out(&html, width, screen, aspect, INSET - inset)
+    }
+
+    /// See [open]; with [padding] css px of the screen on either side of the mail.
+    fn lay_out(html: &str, width: u32, screen: f32, aspect: f32, padding: f32) -> Mail {
+        let mut css_width = screen;
+        let mut laid_out = LaidOut::new(html, width, css_width, aspect, padding, css_width < DESIGN_WIDTH);
         if css_width < DESIGN_WIDTH && laid_out.content_width >= DESIGN_WIDTH {
             css_width = DESIGN_WIDTH;
-            laid_out = LaidOut::new(&html, width, css_width, aspect, false);
+            // As wide on the screen as it would be there.
+            laid_out = LaidOut::new(html, width, css_width, aspect, padding * css_width / screen, false);
         }
-        let LaidOut { mut document, content_width, mut content_height } = laid_out;
+        let LaidOut { mut document, padding, content_width, mut content_height } = laid_out;
 
         // Wider than it was laid out for -- a table of a fixed width, a picture -- it is laid out
         // again as wide as it is and zoomed out into the same px, the way a browser shows a page
@@ -412,7 +495,7 @@ impl Mail {
         if content_width > css_width + 0.5 {
             css_width = content_width.ceil();
             document.as_mut().set_viewport(viewport(width, css_width, aspect));
-            content_height = settle(&mut document).1;
+            content_height = settle(&mut document, padding).1;
         }
 
         let scale = width as f32 / css_width;
@@ -498,6 +581,30 @@ mod tests {
         let quoted = "<table width='600'><tr><td><div style='width: 580px'>Newsletter</div></td></tr></table>";
         let held_open = quoted.replace("<div", "<img width='580' height='10'><div");
         assert!(width_on_phone(&format!("<p>{}</p>{held_open}", "My answer. ".repeat(20))) < 410.0);
+    }
+
+    /// How far the text of [html] is from the edges of a phone, in css px.
+    fn inset_on_phone(html: &str) -> f32 {
+        let mail = Mail::open(html, 400, 640, 2.0);
+        text_inset(&mail.document, mail.scale) * mail.scale / 2.0
+    }
+
+    #[test]
+    fn a_mail_without_a_margin_gets_the_apps() {
+        let text = "Some words to fill a few lines with. ".repeat(20);
+        for html in [format!("<p>{text}</p>"), format!("<body style='margin: 0; width: 100%'>{text}")] {
+            let inset = inset_on_phone(&html);
+            assert!((INSET - 0.5..INSET + 12.0).contains(&inset), "{inset}");
+            assert_eq!(width_on_phone(&html), 400.0);
+        }
+    }
+
+    #[test]
+    fn a_mail_with_a_margin_keeps_it() {
+        let text = "Some words to fill a few lines with. ".repeat(20);
+        let hidden = "<div style='max-height: 0; overflow: hidden'>A preview</div>";
+        let html = format!("<body style='margin: 0'>{hidden}<div style='background: red; padding: 14px'>{text}</div>");
+        assert_eq!(inset_on_phone(&html).round(), 14.0);
     }
 
     #[test]

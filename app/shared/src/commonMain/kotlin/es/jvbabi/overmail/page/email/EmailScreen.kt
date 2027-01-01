@@ -234,10 +234,8 @@ private fun EmailBody(body: StackCardBody) {
         StackCardBody.Loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-        is StackCardBody.Html -> EmailHtmlBody(
-            html = body.html,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
+        // From edge to edge: the margin is the mail's own, or the renderer's where it has none.
+        is StackCardBody.Html -> EmailHtmlBody(html = body.html)
         is StackCardBody.Text -> Text(
             text = body.text.ifBlank { stringResource(Res.string.email_body_empty) },
             style = MaterialTheme.typography.bodyMedium,

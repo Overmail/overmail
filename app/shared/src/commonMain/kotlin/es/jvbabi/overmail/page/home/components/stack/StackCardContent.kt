@@ -181,7 +181,9 @@ internal fun CardBody(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp)
+            // An html mail goes from edge to edge: the margin is its own, or the renderer's where
+            // it has none.
+            .padding(horizontal = if (body is StackCardBody.Html) 0.dp else 24.dp)
             .clipToBounds()
             .drawWithContent {
                 drawContent()

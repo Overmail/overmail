@@ -1,0 +1,8 @@
+{
+  "description": "Mails whose text was far too small are readable now: they use the width of your screen, long links wrap, and only a quoted newsletter is made smaller instead of the whole mail. Mails that bring their own margin no longer get a second one.",
+  "localized": {
+    "de": {
+      "description": "Mails mit viel zu kleinem Text sind jetzt lesbar: Sie nutzen die Breite deines Bildschirms, lange Links werden umgebrochen, und statt der ganzen Mail wird nur ein zitierter Newsletter verkleinert. Mails mit eigenem Rand bekommen keinen zweiten mehr."
+    }
+  }
+}

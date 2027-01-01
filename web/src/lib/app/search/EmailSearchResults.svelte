@@ -51,7 +51,7 @@
     <p class="text-muted-foreground px-4 py-3 text-sm" role="status">
         {#if viewModel.failed}
             {$_("app.search.failed")}
-        {:else if viewModel.isSearching}
+        {:else if viewModel.isFirstSearch}
             {$_("app.search.searching")}
         {:else}
             {$_("app.search.empty")}

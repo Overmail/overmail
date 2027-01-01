@@ -108,13 +108,69 @@ test("text behind the caret stays when a person is taken in", async () => {
     expect(search.query).toBe("plan");
 });
 
-test("people found for a text that is gone are not offered", async () => {
+test("what was found stays until the next answer, and only the first search is a loading state", async () => {
     people = {words: 1, matches: [ANNA]};
-    const search = await typed("anna");
-    expect(search.people.length).toBe(1);
+    const search = new EmailSearchViewModel();
+    search.edit("an", 2);
+    expect(search.isFirstSearch).toBe(true);
+    await settled();
 
-    search.edit("anna plan", 9);
-    expect(search.people).toEqual([]);
+    const shown = search.options.map((o) => o.key);
+    emails = [];
+    people = {words: 0, matches: []};
+    search.edit("anx", 3);
+    expect(search.isSearching).toBe(true);
+    expect(search.isFirstSearch).toBe(false);
+    expect(search.options.map((o) => o.key)).toEqual(shown);
+
+    await settled();
+    expect(search.isSearching).toBe(false);
+    expect(search.options).toEqual([]);
+
+    // Nothing found is an answer too, and stays one while the next is on its way.
+    search.edit("anxy", 4);
+    expect(search.isFirstSearch).toBe(false);
+});
+
+test("somebody offered for what was typed before is taken in place of their own words", async () => {
+    people = {words: 1, matches: [ANNA]};
+
+    const goneOn = await typed("plan an");
+    goneOn.edit("plan ann", 8);
+    goneOn.add(goneOn.people[0]);
+    expect(goneOn.query).toBe("plan ");
+    expect(goneOn.people).toEqual([]);
+
+    const nextWord = await typed("plan an");
+    nextWord.edit("plan anna ber", 13);
+    nextWord.add(nextWord.people[0]);
+    expect(nextWord.query).toBe("plan ber");
+
+    const takenBack = await typed("plan von:ann");
+    takenBack.edit("plan von:a", 10);
+    takenBack.add(takenBack.people[0]);
+    expect(takenBack.query).toBe("plan ");
+
+    const another = await typed("plan an");
+    another.edit("urlaub", 6);
+    another.add(another.people[0]);
+    expect(another.query).toBe("urlaub ");
+});
+
+test("a search that fails says so until the next answer", async () => {
+    const working = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(null, {status: 500})) as unknown as typeof fetch;
+    const search = await typed("plan");
+    expect(search.failed).toBe(true);
+    expect(search.isSearching).toBe(false);
+
+    globalThis.fetch = working;
+    search.edit("plans", 5);
+    expect(search.failed).toBe(true);
+    expect(search.isSearching).toBe(true);
+    await settled();
+    expect(search.failed).toBe(false);
+    expect(search.results.length).toBe(2);
 });
 
 test("Backspace at the beginning takes the last filter out, and only there", async () => {

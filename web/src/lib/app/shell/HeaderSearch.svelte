@@ -6,6 +6,7 @@
     import {fade} from "svelte/transition";
     import {MagnifyingGlassIcon, XIcon} from "phosphor-svelte";
     import {_} from "svelte-i18n";
+    import {Spinner} from "$lib/components/ui/spinner";
     import {emailPath} from "$lib/app/mails/emailPath";
     import EmailSearchResults from "$lib/app/search/EmailSearchResults.svelte";
     import SearchFilterChip from "$lib/app/search/SearchFilterChip.svelte";
@@ -285,6 +286,17 @@
                             {@attach closeOnEscape}
                     />
                 </div>
+                <!-- Always there, so nothing moves when it shows; and late, so a quick answer does not
+                     make it blink with every key. -->
+                <span
+                        aria-hidden="true"
+                        class={[
+                            "shrink-0 transition-opacity",
+                            search.isSearching ? "opacity-100 delay-150" : "opacity-0",
+                        ]}
+                >
+                    <Spinner class="text-muted-foreground size-4" />
+                </span>
                 {#if !search.isBlank}
                     <button
                             type="button"

@@ -48,7 +48,7 @@ export class EmailSearchViewModel {
     /** The option the arrow keys or the pointer went to, null until they did. */
     private pickedOption: string | null = $state(null);
 
-    /** What [results] answer, null before the first answer. */
+    /** What was answered last, with [results] or by [failed]; null before the first answer. */
     private answered: string | null = $state(null);
     failed = $state(false);
 
@@ -67,11 +67,17 @@ export class EmailSearchViewModel {
     );
 
     /** Whether what is shown is still about something typed before. */
-    readonly isSearching = $derived(!this.isBlank && !this.failed && this.answered !== this.asked);
+    readonly isSearching = $derived(!this.isBlank && this.answered !== this.asked);
+
+    /** Whether there is nothing to show yet, not even something typed before. */
+    readonly isFirstSearch = $derived(this.isSearching && this.answered === null);
+
+    /** What [found] is about, which while the next answer is on its way is not [draft]. */
+    private readonly foundDraft = $derived(this.foundBy === null ? null : filterDraft(this.foundBy));
 
     /**
-     * Whom to offer, and which labels. Only while the text in front of the caret is the one they
-     * were found by: adding one takes those words out of it.
+     * Whom to offer, and which labels. Like the mails they stay until the next ones are there, or
+     * the list would jump with every key.
      */
     readonly people: SearchSubject[] = $derived(this.offered("person", this.found.people));
     readonly labels: SearchSubject[] = $derived(this.offered("label", this.found.labels));
@@ -103,23 +109,47 @@ export class EmailSearchViewModel {
         const isAskedFor =
             (this.people.length > 0 && this.prefixOf(this.found.people) !== null) ||
             (this.labels.length > 0 && this.prefixOf(this.found.labels) !== null);
-        const isAlone = this.results.length === 0 && !this.isSearching;
+        const isAlone = this.results.length === 0 && !this.isFirstSearch;
         if (firstEmail > 0 && (isAskedFor || isAlone)) return 0;
         return firstEmail < this.options.length ? firstEmail : -1;
     });
 
     /** The prefix, if [found] is all of what stands behind it: in `von:anna invoice ben`, Ben is no sender. */
     private prefixOf(found: Suggested): FilterPrefix | null {
-        if (!this.draft?.prefix) return null;
-        const words = this.draft.text.split(/\s+/).filter((word) => word !== "").length;
-        return words === found.words ? this.draft.prefix : null;
+        if (!this.foundDraft?.prefix) return null;
+        const words = this.foundDraft.text.split(/\s+/).filter((word) => word !== "").length;
+        return words === found.words ? this.foundDraft.prefix : null;
     }
 
     /** What of [found] to offer: nothing behind a prefix that asks for the other kind. */
     private offered(kind: SearchSubject["kind"], found: Suggested): SearchSubject[] {
-        if (this.foundBy !== this.before || this.draft === null) return [];
+        if (this.foundBy === null) return [];
         const prefix = this.prefixOf(found);
         return prefix === null || prefix.kind === kind ? found.subjects : [];
+    }
+
+    /**
+     * Where in [query] the words are that [found] was found by. The text may have gone on since:
+     * whoever was offered for "an" is taken in place of the "ann" it is by now, but not of what
+     * was typed behind that. Nothing of it when it has become another text altogether.
+     */
+    private placeOf(found: Suggested): [start: number, end: number] {
+        const {before} = this;
+        const foundBy = this.foundBy ?? "";
+        const start = this.prefixOf(found)?.start ?? startOfLastWords(foundBy, found.words);
+
+        if (before.startsWith(foundBy)) {
+            const rest = before.slice(foundBy.length);
+            const wordGoesOn = /\S$/.test(foundBy) ? rest.search(/\s|$/) : 0;
+            return [start, foundBy.length + wordGoesOn];
+        }
+        if (foundBy.startsWith(before)) return [Math.min(start, before.length), before.length];
+        return [before.length, before.length];
+    }
+
+    private forgetSuggestions() {
+        this.found = NO_SUGGESTIONS;
+        this.foundBy = null;
     }
 
     /** The text or the caret in it changed. */
@@ -140,8 +170,7 @@ export class EmailSearchViewModel {
     /** Takes [subject] into the filters, in place of the words it was found by. */
     add(subject: SearchSubject, mode: PersonMode = this.mode) {
         const found = subject.kind === "person" ? this.found.people : this.found.labels;
-        const end = this.before.length;
-        const start = this.prefixOf(found)?.start ?? startOfLastWords(this.before, found.words);
+        const [start, end] = this.placeOf(found);
         const rest = this.query.slice(0, start).trimEnd();
         const behind = this.query.slice(end).trimStart();
         // Somewhere to go on typing behind what was there before.
@@ -156,6 +185,8 @@ export class EmailSearchViewModel {
         this.pickedMode = null;
         this.pickedOption = null;
         this.selectedFilter = null;
+        // The words they were offered for are gone.
+        this.forgetSuggestions();
         this.search();
     }
 
@@ -277,11 +308,12 @@ export class EmailSearchViewModel {
         clearTimeout(this.timer);
         this.suggestionsRequest?.abort();
         if (this.answered !== this.asked) this.emailRequest?.abort();
-        this.failed = false;
 
+        if (this.draft === null) this.forgetSuggestions();
         if (this.isBlank) {
             this.results = [];
             this.answered = null;
+            this.failed = false;
         }
         this.timer = setTimeout(() => {
             void this.askForSuggestions();
@@ -296,12 +328,13 @@ export class EmailSearchViewModel {
             const results = await findEmails(this.query.trim(), this.filters, request.signal);
             if (request.signal.aborted) return;
             this.results = results;
-            this.answered = asked;
+            this.failed = false;
         } catch {
             if (request.signal.aborted) return;
             this.results = [];
             this.failed = true;
         }
+        this.answered = asked;
     }
 
     private async askForSuggestions() {

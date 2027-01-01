@@ -1,6 +1,6 @@
 package es.jvbabi.overmail.server.http.email.search
 
-import es.jvbabi.overmail.server.data.search.searchPeople
+import es.jvbabi.overmail.server.data.search.searchSuggestions
 import es.jvbabi.overmail.server.database.models.EmailAvatars
 import es.jvbabi.overmail.server.database.models.EmailUsers
 import es.jvbabi.overmail.server.http.api.database
@@ -20,56 +20,58 @@ import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.select
 import kotlin.uuid.Uuid
 
-private const val DEFAULT_PEOPLE = 4
-private const val MAX_PEOPLE = 50
+private const val DEFAULT_SUGGESTIONS = 4
+private const val MAX_SUGGESTIONS = 50
 
 /**
- * Whom a search can be narrowed down to: `GET /api/emails/search/people?query=abrechnung anna`.
+ * What a search can be narrowed down to: `GET /api/emails/search/suggestions?query=abrechnung anna`.
  *
- * Not `GET /api/senders/search`: that one is for picking somebody who has written, by a field that
- * holds nothing but their name. This one reads a name out of a search, and knows recipients too.
+ * Not `GET /api/senders/search` and `GET /api/labels/search`: those are for a field that holds
+ * nothing but the name. This one reads a name out of a search, and knows recipients too.
  */
-fun Route.peopleSearch() {
+fun Route.searchSuggestionsRoute() {
     authenticate {
         /**
-         * Find the correspondents a search ends with.
+         * Find the people and labels a search ends with.
          *
-         * Description: Whoever wrote or received a mail, by the longest ending of the query that is somebody's name or address; `words` says how long it is. Typos count when nobody is spelled that way. Without a query the ones with the most mails.
+         * Description: Whoever wrote or received a mail and the labels in use, each by the longest ending of the query that names one; `words` says how long it is. Typos count when nothing is spelled that way. Without a query the ones with the most mails.
          *
          * Tag: Listing
          *
          * Query parameters:
          *   - query [String] What has been typed so far
-         *   - limit [Int] How many people to answer at most, 4 by default and no more than 50
+         *   - limit [Int] How many of each to answer at most, 4 by default and no more than 50
          *
          * Responses:
-         *   - 200 [PeopleSearchResponse] The people, best first
+         *   - 200 [SearchSuggestionsResponse] The people and labels, best first
          *   - 400 [es.jvbabi.overmail.server.http.api.ApiErrorBody] A `limit` that is not a number
          */
         get {
             val userId = call.requireAuthenticatedUserId()
             val typed = call.queryParameter("query").orEmpty()
-            val limit = call.intQueryParameter("limit", DEFAULT_PEOPLE, 1..MAX_PEOPLE)
+            val limit = call.intQueryParameter("limit", DEFAULT_SUGGESTIONS, 1..MAX_SUGGESTIONS)
 
             val response = call.database().query {
-                val match = searchPeople(userId, typed, limit)
+                val found = searchSuggestions(userId, typed, limit)
                 val pictures = EmailUsers
                     .leftJoin(EmailAvatars)
                     .select(EmailUsers.id, EmailUsers.avatar, EmailAvatars.circlePadding)
-                    .where { EmailUsers.id inList match.people.map { it.id } }
+                    .where { EmailUsers.id inList found.people.matches.map { it.id } }
                     .associateBy { row -> row[EmailUsers.id].value }
 
-                PeopleSearchResponse(
-                    words = match.words,
-                    people = match.people.map { person ->
-                        PeopleSearchResponse.Person(
+                SearchSuggestionsResponse(
+                    people = SearchSuggestionsResponse.People(found.people.words, found.people.matches.map { person ->
+                        SearchSuggestionsResponse.Person(
                             id = person.id,
                             name = person.name,
                             address = person.address,
                             avatarUrl = pictures[person.id]?.avatarUrlOrNull(),
                             avatarPadding = pictures[person.id]?.avatarPadding(),
                         )
-                    },
+                    }),
+                    labels = SearchSuggestionsResponse.Labels(found.labels.words, found.labels.matches.map { label ->
+                        SearchSuggestionsResponse.Label(id = label.id, name = label.name, color = label.color)
+                    }),
                 )
             }
             call.respond(response)
@@ -78,11 +80,31 @@ fun Route.peopleSearch() {
 }
 
 @Serializable
-private data class PeopleSearchResponse(
-    @JsonSchema.Description("How many of the last words of the query, separated by spaces, are the person; 0 without a query or a match")
-    @SerialName("words") val words: Int,
-    @SerialName("people") val people: List<Person>,
+private data class SearchSuggestionsResponse(
+    @SerialName("people") val people: People,
+    @SerialName("labels") val labels: Labels,
 ) {
+    @Serializable
+    data class People(
+        @JsonSchema.Description("How many of the last words of the query, separated by spaces, are the person; 0 without a query or a match")
+        @SerialName("words") val words: Int,
+        @SerialName("matches") val matches: List<Person>,
+    )
+
+    @Serializable
+    data class Labels(
+        @JsonSchema.Description("How many of the last words of the query, separated by spaces, are the label; 0 without a query or a match")
+        @SerialName("words") val words: Int,
+        @SerialName("matches") val matches: List<Label>,
+    )
+
+    @Serializable
+    data class Label(
+        @SerialName("id") val id: Uuid,
+        @SerialName("name") val name: String,
+        @SerialName("color") val color: String,
+    )
+
     @Serializable
     data class Person(
         @SerialName("id") val id: Uuid,

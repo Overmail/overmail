@@ -1,6 +1,7 @@
 package es.jvbabi.overmail.server.data.search
 
 import es.jvbabi.overmail.server.database.models.Email
+import es.jvbabi.overmail.server.database.models.EmailLabels
 import es.jvbabi.overmail.server.database.models.EmailRecipients
 import es.jvbabi.overmail.server.database.models.EmailSearchEntries
 import es.jvbabi.overmail.server.database.models.EmailSearchWords
@@ -29,6 +30,7 @@ import kotlin.math.exp
 import kotlin.time.Clock
 import kotlin.time.DurationUnit
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 /** A mail a search found. */
 data class EmailMatch(
@@ -40,17 +42,21 @@ data class EmailMatch(
 )
 
 /**
- * The people a search is narrowed down to, as address book entries. All of them together: a mail
- * has one sender, so any of [from] will do, while [to] and [with] ask for every one of theirs.
+ * What a search is narrowed down to: people, as address book entries, and labels. All of it
+ * together, but of [from] any will do: a mail has one sender.
  */
-data class SearchPeople(
+data class SearchFilters(
     val from: Set<EmailUser.Id> = emptySet(),
     /** In any of the header fields -- To, Cc and Bcc alike. */
     val to: Set<EmailUser.Id> = emptySet(),
     /** As the sender or a recipient. */
     val with: Set<EmailUser.Id> = emptySet(),
+    val labels: Set<Uuid> = emptySet(),
+    /** Of each of these sets one label, see [labelsNamed]; an empty one lets nothing through. */
+    val anyLabelOf: List<Set<Uuid>> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = from.isEmpty() && to.isEmpty() && with.isEmpty()
+    val isEmpty: Boolean
+        get() = from.isEmpty() && to.isEmpty() && with.isEmpty() && labels.isEmpty() && anyLabelOf.isEmpty()
 
     /** Correlates on [Emails], so it goes into the `where` of a query over that table. */
     fun predicate(): Op<Boolean> {
@@ -58,8 +64,14 @@ data class SearchPeople(
         if (from.isNotEmpty()) predicate = predicate and (Emails.sender inList from)
         for (person in to) predicate = predicate and isRecipient(person)
         for (person in with) predicate = predicate and ((Emails.sender eq person) or isRecipient(person))
+        for (label in labels) predicate = predicate and hasLabel(setOf(label))
+        for (any in anyLabelOf) predicate = predicate and (if (any.isEmpty()) Op.FALSE else hasLabel(any))
         return predicate
     }
+
+    private fun hasLabel(any: Set<Uuid>): Op<Boolean> = exists(
+        EmailLabels.selectAll().where { (EmailLabels.email eq Emails.id) and (EmailLabels.label inList any) }
+    )
 
     // Exists rather than a join: somebody in To and Cc would put the mail in the results twice.
     private fun isRecipient(person: EmailUser.Id): Op<Boolean> = exists(
@@ -70,8 +82,8 @@ data class SearchPeople(
 }
 
 /**
- * The mails of [userId] that answer [query] and are from and to [people], best first. Spam is left
- * out.
+ * The mails of [userId] that answer [query] and pass [filters], best first. Spam is left out. The
+ * words of the query behind `tag:` are not looked at, they belong into the filters.
  *
  * A mail is one text here: the words may be spread over its subject, sender, recipients,
  * attachment names, body and the month it was sent in, in any order. Where a word was found only
@@ -91,20 +103,20 @@ fun searchEmails(
     userId: User.Id,
     query: SearchQuery,
     limit: Int,
-    people: SearchPeople = SearchPeople(),
+    filters: SearchFilters = SearchFilters(),
     now: Instant = Clock.System.now(),
 ): List<EmailMatch> {
     val terms = query.terms
     if (terms.isEmpty()) return emptyList()
 
-    var found = candidates(userId, people, terms, corrections = emptyMap(), missingAllowed = false)
+    var found = candidates(userId, filters, terms, corrections = emptyMap(), missingAllowed = false)
     // A word inside of others is a weak answer -- "rechung" is in every "Unterbrechung" -- and no
     // reason not to look for what else it may have been meant to be.
     if (found.count { it.beginsWithEveryTerm } < limit) {
         val corrections = corrections(userId, terms)
-        if (corrections.isNotEmpty()) found = candidates(userId, people, terms, corrections, missingAllowed = false)
+        if (corrections.isNotEmpty()) found = candidates(userId, filters, terms, corrections, missingAllowed = false)
         if (found.size < limit && terms.count { it.scope == null } >= MIN_TERMS_TO_MISS_ONE) {
-            found = candidates(userId, people, terms, corrections, missingAllowed = true)
+            found = candidates(userId, filters, terms, corrections, missingAllowed = true)
         }
     }
 
@@ -172,7 +184,7 @@ private enum class Field(val weight: Double, val scope: SearchScope? = null) {
 
 private fun candidates(
     userId: User.Id,
-    people: SearchPeople,
+    filters: SearchFilters,
     terms: List<SearchTerm>,
     corrections: Map<SearchTerm, List<String>>,
     missingAllowed: Boolean,
@@ -186,6 +198,7 @@ private fun candidates(
             null -> return@map anywhere
             SearchScope.Sender -> EmailSearchEntries.sender
             SearchScope.Recipients -> EmailSearchEntries.details
+            SearchScope.Label -> error("A label is a filter, not a term")
         }
         // Of both: the content has the index, and holds every field.
         anywhere and patterns.map<String, Op<Boolean>> { column like it }.reduce { any, one -> any or one }
@@ -229,7 +242,7 @@ private fun candidates(
         .innerJoin(Emails)
         .innerJoin(ImapAccounts)
         .select(columns)
-        .where { (ImapAccounts.user eq userId) and emailIsNotSpam() and people.predicate() and condition }
+        .where { (ImapAccounts.user eq userId) and emailIsNotSpam() and filters.predicate() and condition }
         .orderBy(Emails.sent, SortOrder.DESC)
         .limit(MAX_CANDIDATES)
         .map { row ->

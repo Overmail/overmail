@@ -2,8 +2,9 @@ package es.jvbabi.overmail.server.http.email.search
 
 import es.jvbabi.overmail.server.data.search.EmailMatch
 import es.jvbabi.overmail.server.data.search.Highlighted
-import es.jvbabi.overmail.server.data.search.SearchPeople
+import es.jvbabi.overmail.server.data.search.SearchFilters
 import es.jvbabi.overmail.server.data.search.SearchQuery
+import es.jvbabi.overmail.server.data.search.labelsNamed
 import es.jvbabi.overmail.server.data.search.readableBody
 import es.jvbabi.overmail.server.data.search.searchEmails
 import es.jvbabi.overmail.server.database.models.*
@@ -44,7 +45,7 @@ fun Route.emailSearch() {
         /**
          * Search mails.
          *
-         * Description: The words may be spread over subject, sender, recipients, attachment names, text and the month a mail was sent in, in any order. Parts of words count, and typos where hardly any mail has the word as it was typed. From three words on a mail may lack one of them, see `missing`. A word behind `von:` or `from:` has to be in the sender, one behind `an:` or `to:` in the recipients. Best matches first, with the hits marked; without a query the newest mails of those people. Spam is left out.
+         * Description: The words may be spread over subject, sender, recipients, attachment names, text and the month a mail was sent in, in any order. Parts of words count, and typos where hardly any mail has the word as it was typed. From three words on a mail may lack one of them, see `missing`. A word behind `von:` or `from:` has to be in the sender, one behind `an:` or `to:` in the recipients, one behind `tag:` or `label:` in the name of a label. Best matches first, with the hits marked; without a query the newest mails that pass the filters. Spam is left out.
          *
          * Tag: Listing
          *
@@ -53,24 +54,26 @@ fun Route.emailSearch() {
          *   - from [String] Comma-separated ids of correspondents; the mail is from one of them
          *   - to [String] Comma-separated ids of correspondents; the mail is addressed to every one of them
          *   - with [String] Comma-separated ids of correspondents; every one of them wrote or received the mail
+         *   - labels [String] Comma-separated ids of labels; the mail carries every one of them
          *   - limit [Int] How many mails to answer at most, 10 by default and no more than 50
          *
          * Responses:
          *   - 200 [EmailSearchResponse] The matches, best first
-         *   - 400 [es.jvbabi.overmail.server.http.api.ApiErrorBody] A `limit` that is not a number, or a correspondent that is not an id
+         *   - 400 [es.jvbabi.overmail.server.http.api.ApiErrorBody] A `limit` that is not a number, or a correspondent or label that is not an id
          */
         get {
             val userId = call.requireAuthenticatedUserId()
             val typed = call.queryParameter("query").orEmpty()
             val limit = call.intQueryParameter("limit", DEFAULT_RESULTS, 1..MAX_RESULTS)
 
-            val people = searchPeople(call.request.queryParameters)
+            val picked = searchFilters(call.request.queryParameters)
 
             val emails = call.database().query {
                 val query = SearchQuery(typed)
+                val filters = picked.copy(anyLabelOf = labelsNamed(userId, query))
                 // A filter on its own is an answer too, whatever else is only begun to be typed.
-                val matches = if (typed.isEmpty() || (query.isEmpty && !people.isEmpty)) newestEmails(userId, people, limit)
-                else searchEmails(userId, query, limit, people)
+                val matches = if (typed.isEmpty() || (query.isEmpty && !filters.isEmpty)) newestEmails(userId, filters, limit)
+                else searchEmails(userId, query, limit, filters)
                 searchResults(query, matches)
             }
 
@@ -80,21 +83,26 @@ fun Route.emailSearch() {
 }
 
 /** Read out in one helper, see `mailFilter`: the OpenAPI plugin allows a handler to call one only once. */
-private fun searchPeople(parameters: Parameters): SearchPeople {
-    val ids = listOf("from", "to", "with").associateWith { name ->
+private fun searchFilters(parameters: Parameters): SearchFilters {
+    val ids = listOf("from", "to", "with", "labels").associateWith { name ->
         parameters[name].orEmpty().split(',').filter { it.isNotBlank() }.mapTo(LinkedHashSet()) { id ->
             Uuid.parseOrNull(id.trim()) ?: invalidRequest(name, "is not an id", id)
         }
     }
-    return SearchPeople(from = ids.getValue("from"), to = ids.getValue("to"), with = ids.getValue("with"))
+    return SearchFilters(
+        from = ids.getValue("from"),
+        to = ids.getValue("to"),
+        with = ids.getValue("with"),
+        labels = ids.getValue("labels"),
+    )
 }
 
 /** What there is to pick from before anything was typed. */
-private fun newestEmails(userId: User.Id, people: SearchPeople, limit: Int): List<EmailMatch> = Emails
+private fun newestEmails(userId: User.Id, filters: SearchFilters, limit: Int): List<EmailMatch> = Emails
     .leftJoin(ImapAccounts)
     .select(Emails.id)
     .where { ImapAccounts.user eq userId }
-    .andWhere { emailIsNotSpam() and people.predicate() }
+    .andWhere { emailIsNotSpam() and filters.predicate() }
     .orderBy(Emails.sent, SortOrder.DESC)
     .limit(limit)
     .map { row -> EmailMatch(row[Emails.id].value, missing = emptyList(), corrected = emptySet()) }

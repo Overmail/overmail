@@ -5,8 +5,8 @@ internal enum class HitQuality(val weight: Double) {
     Whole(1.0), Beginning(0.85), Inside(0.6), Typo(0.3)
 }
 
-/** Where a term typed behind a prefix has to be: `von:anna`, `an:anna`. */
-internal enum class SearchScope { Sender, Recipients }
+/** Where a term typed behind a prefix has to be: `von:anna`, `an:anna`, `tag:uni`. */
+internal enum class SearchScope { Sender, Recipients, Label }
 
 /** One word somebody typed; without a [scope] it may be anywhere in the mail. */
 internal class SearchTerm(val typed: String, val folded: String, val scope: SearchScope? = null) {
@@ -35,11 +35,11 @@ data class Highlighted(val text: String, val matches: List<IntRange>)
 
 /**
  * What somebody typed, as the terms it is made of. With [prefixes], a word behind `von:` or `from:`
- * has to be in the sender and one behind `an:` or `to:` in the recipients; without, they are words
- * like any other.
+ * has to be in the sender, one behind `an:` or `to:` in the recipients and one behind `tag:` or
+ * `label:` in the name of a label; without, they are words like any other.
  */
 class SearchQuery(typed: String, prefixes: Boolean = true) {
-    internal val terms: List<SearchTerm> = typed.presentable().let { text ->
+    private val all: List<SearchTerm> = typed.presentable().let { text ->
         val scoped = if (prefixes) PREFIX.findAll(text).toList() else emptyList()
         text.searchWords()
             .filter { it.folded.length <= MAX_WORD_LENGTH }
@@ -50,7 +50,8 @@ class SearchQuery(typed: String, prefixes: Boolean = true) {
                 val scope = when (prefix?.groupValues?.get(1)?.lowercase()) {
                     null -> null
                     "von", "from" -> SearchScope.Sender
-                    else -> SearchScope.Recipients
+                    "an", "to" -> SearchScope.Recipients
+                    else -> SearchScope.Label
                 }
                 SearchTerm(text.substring(word.start, word.end), word.folded, scope)
             }
@@ -59,7 +60,13 @@ class SearchQuery(typed: String, prefixes: Boolean = true) {
             .toList()
     }
 
-    /** Whether there is nothing to search for. */
+    /** What the text of a mail is searched for. */
+    internal val terms: List<SearchTerm> = all.filter { it.scope != SearchScope.Label }
+
+    /** What is asked of the labels, which are not in the index: they come and go without the mail changing. */
+    internal val labelTerms: List<SearchTerm> = all.filter { it.scope == SearchScope.Label }
+
+    /** Whether there is no text to search for. */
     val isEmpty: Boolean get() = terms.isEmpty()
 
     /**
@@ -136,7 +143,7 @@ class SearchQuery(typed: String, prefixes: Boolean = true) {
         const val EXCERPT_LEAD = 40
 
         /** The word behind it may be a space away, and may not have been typed yet. */
-        val PREFIX = Regex("""(?<![\p{L}\p{N}])(von|from|an|to):\s*(\S*)""", RegexOption.IGNORE_CASE)
+        val PREFIX = Regex("""(?<![\p{L}\p{N}])(von|from|an|to|tags?|labels?):\s*(\S*)""", RegexOption.IGNORE_CASE)
     }
 }
 

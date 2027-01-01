@@ -11,7 +11,9 @@ import es.jvbabi.overmail.server.database.models.EmailSearchEntries
 import es.jvbabi.overmail.server.database.models.EmailUser
 import es.jvbabi.overmail.server.database.models.EmailUsers
 import es.jvbabi.overmail.server.database.models.ImapAccount
+import es.jvbabi.overmail.server.database.models.Label
 import es.jvbabi.overmail.server.database.models.User
+import es.jvbabi.overmail.server.database.models.attachLabelToEmail
 import es.jvbabi.overmail.server.http.api.installApiErrorHandling
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -191,6 +193,45 @@ class EmailSearchTest {
     }
 
     @Test
+    fun `labels narrow a search down, by id and by name`() = testApplication {
+        setUp()
+        val both = addMail("Plan", sent = "2026-01-03T00:00:00Z")
+        val one = addMail("Plan", sent = "2026-01-02T00:00:00Z")
+        val none = addMail("Plan Uni", sent = "2026-01-01T00:00:00Z")
+        val uni = addLabel("Uni Kram", both, one)
+        val bills = addLabel("Rechnungen", both)
+
+        suspend fun found(query: String, vararg labels: Uuid) =
+            search(query, people = mapOf("labels" to labels.joinToString(","))).map { it.id() }
+
+        assertEquals(listOf(both, one), found("", uni))
+        assertEquals(listOf(both), found("plan", uni, bills))
+        assertEquals(listOf(both, one), found("tag:uni"))
+        assertEquals(listOf(both), found("plan label:rechnugn"))
+        assertEquals(listOf(both), found("Tag: uni tag:rech plan"))
+        // The word itself is no label, and a label nobody has is nothing.
+        assertEquals(listOf(none), found("plan uni"))
+        assertEquals(emptyList(), found("plan tag:xylophon"))
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/emails/search?labels=uni").status)
+    }
+
+    @Test
+    fun `labels are suggested by what a search ends with`() = testApplication {
+        setUp()
+        val mail = addMail("Plan")
+        val uni = addLabel("Uni Kram", mail)
+        addLabel("Unbenutzt")
+
+        assertEquals(1 to listOf(uni), labels("plan uni"))
+        assertEquals(2 to listOf(uni), labels("plan uni kram"))
+        assertEquals(0 to listOf(uni), labels(""))
+        // One no mail has would find nothing.
+        assertEquals(0 to emptyList(), labels("unbenutzt"))
+        setUp(installed = true)
+        assertEquals(0 to emptyList(), labels("uni"))
+    }
+
+    @Test
     fun `an address many people write through is none of them`() = testApplication {
         setUp()
         val github = addPerson("notifications@example.org")
@@ -245,11 +286,25 @@ class EmailSearchTest {
         return Json.parseToJsonElement(response.bodyAsText()).jsonObject["emails"]!!.jsonArray.map { it.jsonObject }
     }
 
-    private suspend fun ApplicationTestBuilder.people(query: String): Pair<Int, List<Uuid>> {
-        val response = client.get("/api/emails/search/people") { parameter("query", query) }
+    private suspend fun ApplicationTestBuilder.people(query: String) = suggested("people", query)
+    private suspend fun ApplicationTestBuilder.labels(query: String) = suggested("labels", query)
+
+    private suspend fun ApplicationTestBuilder.suggested(kind: String, query: String): Pair<Int, List<Uuid>> {
+        val response = client.get("/api/emails/search/suggestions") { parameter("query", query) }
         assertEquals(HttpStatusCode.OK, response.status)
-        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-        return body["words"]!!.jsonPrimitive.int to body["people"]!!.jsonArray.map { it.jsonObject.id() }
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject[kind]!!.jsonObject
+        return body["words"]!!.jsonPrimitive.int to body["matches"]!!.jsonArray.map { it.jsonObject.id() }
+    }
+
+    private suspend fun addLabel(name: String, vararg mails: Uuid): Uuid = database.query {
+        val label = Label.new {
+            this.name = name
+            color = "#112233"
+            owner = signedIn
+            createdByAgent = false
+        }.id.value
+        mails.forEach { attachLabelToEmail(it, label) }
+        label
     }
 
     private suspend fun addPerson(address: String): Uuid = database.query {
@@ -326,7 +381,7 @@ class EmailSearchTest {
             routing {
                 route("/api/emails/search") {
                     emailSearch()
-                    route("/people") { peopleSearch() }
+                    route("/suggestions") { searchSuggestionsRoute() }
                 }
             }
         }

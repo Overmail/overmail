@@ -54,9 +54,9 @@ import kotlin.math.roundToInt
  * offscreen layers of a card (Android).
  *
  * Two sizes, decided apart:
- * - The layout is the device's, not the view's: as wide as the window in dp, but never narrower
- *   than [EMAIL_DESIGN_WIDTH], which is what mails are made for. A phone lays a mail out at that
- *   and shows it zoomed out, a tablet at its natural size. A card and the page that grows out of
+ * - The layout is the device's, not the view's: as wide as the window in dp, so text is as large
+ *   as the mail asks for. A mail made for more than a phone has is zoomed out by the renderer, as
+ *   far as it has to be, see `Mail::open`. A card and the page that grows out of
  *   it -- or shrinks back into it on a predictive back -- share it, so nothing ever reflows between
  *   them: a card is the page, made smaller.
  * - The raster is the view's: exactly as many px as it is wide on the screen, drawn 1:1, so
@@ -66,9 +66,6 @@ import kotlin.math.roundToInt
  */
 
 private val logger = Logger.withTag("BlitzMailView")
-
-/** The width html mails are typically designed for, in css px; none is laid out narrower. */
-private const val EMAIL_DESIGN_WIDTH = 640
 
 /** How tall the viewport is that a mail measures `vh` and a screen-sized layout against, in widths of it. */
 private const val VIEWPORT_ASPECT = 1.6f
@@ -105,7 +102,7 @@ internal expect object BlitzNative {
 /** [rgba], [width] × [height] px of opaque RGBA, as a bitmap to draw. */
 internal expect fun rgbaToImageBitmap(rgba: ByteArray, width: Int, height: Int): ImageBitmap
 
-/** A mail laid out [layoutWidth] css px wide, to be rasterised [rasterWidth] px wide. */
+/** A mail laid out for a screen [layoutWidth] css px wide, to be rasterised [rasterWidth] px wide. */
 internal data class BlitzKey(val document: String, val layoutWidth: Int, val rasterWidth: Int)
 
 /**
@@ -274,7 +271,7 @@ private fun BlitzMailContent(document: String, onContentHeight: (Dp) -> Unit, li
     val scope = rememberCoroutineScope()
     val currentOnContentHeight by rememberUpdatedState(onContentHeight)
 
-    val layoutWidth = with(density) { window.width.toDp().value }.roundToInt().coerceAtLeast(EMAIL_DESIGN_WIDTH)
+    val layoutWidth = with(density) { window.width.toDp().value }.roundToInt().coerceAtLeast(1)
     val key = remember(document, layoutWidth, width) {
         if (width == 0) null else BlitzKey(document, layoutWidth, width)
     }

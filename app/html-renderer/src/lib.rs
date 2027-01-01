@@ -22,6 +22,7 @@ use data_url::DataUrl;
 use markup5ever::{QualName, local_name, ns};
 use peniko::Fill;
 use peniko::kurbo::Rect;
+use style::values::computed::Size;
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
 use taffy::{CoreStyle as _, Overflow};
 
@@ -69,7 +70,12 @@ const BASE_URL: &str = "https://mail.invalid/";
 /// A cell as wide as its table (`width: 100%`) holds its padding in a browser: no column grows
 /// past the table. Blitz adds the padding on top in a fixed table with collapsed borders, so the
 /// text runs out of the mail on the right; counted in, as a browser does.
+///
+/// Not a disagreement, but what every mail client does: a word too long for its line breaks, and so
+/// do the lines of a `<pre>`. Either would otherwise zoom the mail out until nobody can read it.
 const FIXES: &str = "<style>\
+body { overflow-wrap: break-word; }\
+pre { white-space: pre-wrap !important; }\
 tr, td, th { height: auto !important; }\
 :is(td, th):is([width='100%'], [style*='width:100%' i], [style*='width: 100%' i]) { box-sizing: border-box !important; }\
 :is(td, th):is(\
@@ -79,6 +85,18 @@ tr, td, th { height: auto !important; }\
 [style*='display:grid' i], [style*='display: grid' i]\
 ) { display: table-cell !important; }\
 </style>";
+
+/// The width mails with a fixed layout are typically designed for, in css px.
+const DESIGN_WIDTH: f32 = 640.0;
+
+/// How many characters a word has at least to be broken anywhere, see [break_long_words].
+const LONG_WORD: usize = 30;
+
+/// How many characters a mail has outside of its wide boxes at least to be more than them, see [zoom_out].
+const OWN_TEXT: usize = 100;
+
+/// How far a part of a mail is zoomed out at most, see [zoom_out].
+const LEAST_ZOOM: f32 = 0.4;
 
 /// Styles and lays [document] out until its size settles -- the images come in as messages, taken
 /// up by the next pass -- and returns how wide and tall its content is, in css px. What overflows
@@ -98,7 +116,7 @@ fn settle(document: &mut HtmlDocument) -> (f32, f32) {
 }
 
 /// The tables in [document] with nothing a table is made of in them, each with the `style` that
-/// lays it out as a block instead, see [lay_out_as_blocks].
+/// lays it out as a block instead, see [set_styles].
 ///
 /// A browser wraps what stands in a table without a row and a cell around it -- a `<div>` that a
 /// media query took from `display: table-cell` to `block`, text -- in an anonymous row and cell,
@@ -137,19 +155,109 @@ fn tables_without_cells(document: &HtmlDocument) -> Vec<(NodeId, String)> {
         });
         if !has_parts {
             let block = if display.outside() == DisplayOutside::Inline { "inline-block" } else { "block" };
-            let style = node.attr(local_name!("style")).unwrap_or_default();
-            tables.push((id, format!("{style}; display: {block} !important")));
+            tables.push((id, format!("display: {block} !important")));
         }
     }
     tables
 }
 
-/// Gives the [tables] their style, see [tables_without_cells]. Only before [document] is laid out
-/// for the first time: Blitz does not build the boxes of a table that turns into a block later.
-fn lay_out_as_blocks(document: &mut HtmlDocument, tables: &[(NodeId, String)]) {
+/// The boxes in [document] with a fixed width of more than [width] css px, outermost first: the
+/// 600 px table of a newsletter, or of one quoted in a reply.
+fn boxes_wider_than(document: &HtmlDocument, width: f32) -> Vec<NodeId> {
+    let doc = document.as_ref();
+    let too_wide = |size: &Size| match size {
+        Size::LengthPercentage(length) => length.0.to_length().is_some_and(|length| length.px() > width),
+        _ => false,
+    };
+    let mut boxes = Vec::new();
+    let mut level = vec![doc.root_element().id];
+    while !level.is_empty() {
+        let nodes: Vec<&Node> = level.iter().filter_map(|&id| doc.get_node(id)).collect();
+        boxes.extend(nodes.iter().filter(|node| !is_image(node)).filter(|node| {
+            node.primary_styles().is_some_and(|style| {
+                let position = style.get_position();
+                too_wide(&position.width) || too_wide(&position.min_width)
+            })
+        }).map(|node| node.id));
+        level = nodes.iter().flat_map(|node| node.children.iter().copied()).collect();
+    }
+    boxes
+}
+
+/// Lets each of the [boxes] be as narrow as what is in it: a layout held open by its pictures
+/// stays as wide as it is made.
+fn shrink(document: &HtmlDocument, boxes: &[NodeId]) -> Vec<(NodeId, String)> {
+    boxes.iter().filter_map(|&id| {
+        let display = document.as_ref().get_node(id)?.primary_styles()?.clone_display();
+        // A table without a width is only as wide as its content, a block fills its parent.
+        let width = if display.inside() == DisplayInside::Table { "100%" } else { "auto" };
+        Some((id, format!("width: {width} !important; min-width: 0 !important")))
+    }).collect()
+}
+
+/// Zooms each of the [boxes] out, so that they take [overflow] css px less: a reply stays as large
+/// as it is written, and only the newsletter it quotes gets smaller. Nothing when there is next to
+/// no text outside of them -- then they are the mail -- or when they would end up unrecognisable.
+fn zoom_out(document: &HtmlDocument, boxes: &[NodeId], overflow: f32) -> Vec<(NodeId, String)> {
+    let doc = document.as_ref();
+    let mut outermost = Vec::new();
+    let mut text_outside = 0;
+    let mut stack = vec![doc.root_element().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else { continue };
+        if boxes.contains(&id) {
+            outermost.push(node);
+            continue;
+        }
+        // No box of its own: a stylesheet, the head, what is hidden.
+        if node.primary_styles().is_some_and(|style| style.clone_display().outside() == DisplayOutside::None) {
+            continue;
+        }
+        text_outside += node.text_data()
+            .map_or(0, |text| text.content.split_whitespace().map(|word| word.chars().count()).sum());
+        stack.extend(node.children.iter().copied());
+    }
+    if text_outside < OWN_TEXT {
+        return Vec::new();
+    }
+    outermost.iter().filter_map(|node| {
+        let width = node.final_layout().size.width;
+        let zoom = (width - overflow) / width;
+        (zoom >= LEAST_ZOOM).then(|| (node.id, format!("zoom: {zoom}")))
+    }).collect()
+}
+
+/// The pictures in [document] wider than [width] css px, each made to fit. Not in a table: there
+/// they hold the layout open, which falls apart without.
+fn fit_images(document: &HtmlDocument, width: f32) -> Vec<(NodeId, String)> {
+    let doc = document.as_ref();
+    let mut images = Vec::new();
+    let mut stack = vec![doc.root_element().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else { continue };
+        if is_image(node) && node.final_layout().size.width > width {
+            images.push((id, "max-width: 100% !important; min-width: 0 !important; height: auto !important".to_string()));
+        }
+        if !node.data.is_element_with_tag_name(&local_name!("table")) {
+            stack.extend(node.children.iter().copied());
+        }
+    }
+    images
+}
+
+fn is_image(node: &Node) -> bool {
+    node.data.is_element_with_tag_name(&local_name!("img"))
+}
+
+/// Gives each of the nodes the `style` on top of its own. Only before [document] is laid out for the first time:
+/// Blitz does not build the boxes of a table that turns into a block later.
+fn set_styles(document: &mut HtmlDocument, styles: &[(NodeId, String)]) {
     let mut mutator = document.as_mut().mutate();
-    for (id, style) in tables {
-        mutator.set_attribute(*id, QualName::new(None, ns!(), local_name!("style")), style);
+    for (id, style) in styles {
+        // Added to what the node has.
+        let own = mutator.doc.get_node(*id).and_then(|node| node.attr(local_name!("style"))).unwrap_or_default();
+        let style = format!("{own}; {style}");
+        mutator.set_attribute(*id, QualName::new(None, ns!(), local_name!("style")), &style);
     }
 }
 
@@ -177,6 +285,96 @@ fn right_edge(node: &Node, left: f32) -> f32 {
     in_flow.chain(out_of_flow).fold(own, |right, child| right.max(right_edge(child, left)))
 }
 
+/// A viewport [css_width] css px wide and [aspect] times as tall, rendered [width] device px wide.
+fn viewport(width: u32, css_width: f32, aspect: f32) -> Viewport {
+    let height = (width as f32 * aspect).round() as u32;
+    Viewport::new(width, height, width as f32 / css_width, ColorScheme::Light)
+}
+
+/// Lets the words no screen has room for -- a url, a token -- break anywhere, where they stand.
+///
+/// `overflow-wrap: break-word` on the whole mail breaks them as well, but not in a table: there a
+/// column is never narrower than its longest word, and one url makes the whole mail as wide as
+/// itself. `anywhere` does not count the word, and is kept to where it is needed: on all text, the
+/// columns of a table would be squeezed down to single letters.
+fn break_long_words(document: &mut HtmlDocument) {
+    let doc = document.as_ref();
+    let mut holders = Vec::new();
+    let mut stack = vec![doc.root_element().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else { continue };
+        stack.extend(node.children.iter().copied());
+        let has_long_word = node.children.iter().filter_map(|&child| doc.get_node(child)).any(|child| {
+            child.text_data().is_some_and(|text| {
+                text.content.split_whitespace().any(|word| word.chars().count() > LONG_WORD)
+            })
+        });
+        if has_long_word {
+            holders.push((id, "overflow-wrap: anywhere !important".to_string()));
+        }
+    }
+    set_styles(document, &holders);
+}
+
+/// A document laid out, and how much room its content takes, in css px.
+struct LaidOut {
+    document: HtmlDocument,
+    content_width: f32,
+    content_height: f32,
+}
+
+impl LaidOut {
+    /// [html] laid out [css_width] css px wide, to be rendered [width] device px wide. With [fit],
+    /// what is wider than that is made to fit, as far as that leaves it readable.
+    fn new(html: &str, width: u32, css_width: f32, aspect: f32, fit: bool) -> LaidOut {
+        // Every time made anew from the same html, so its nodes have the same ids, and given the
+        // styles before it is laid out, see set_styles.
+        let lay_out = |styles: &[&[(NodeId, String)]]| {
+            let mut document = HtmlDocument::from_html(
+                html,
+                DocumentConfig {
+                    base_url: Some(BASE_URL.into()),
+                    net_provider: Some(Arc::new(DataUrlsOnly) as _),
+                    viewport: Some(viewport(width, css_width, aspect)),
+                    ..Default::default()
+                },
+            );
+            break_long_words(&mut document);
+            styles.iter().for_each(|styles| set_styles(&mut document, styles));
+            let (content_width, content_height) = settle(&mut document);
+            LaidOut { document, content_width, content_height }
+        };
+        let fits = |laid_out: &LaidOut| laid_out.content_width <= css_width + 0.5;
+
+        let mut plain = lay_out(&[]);
+        let tables = tables_without_cells(&plain.document);
+        if !tables.is_empty() {
+            plain = lay_out(&[&tables]);
+        }
+        if !fit || fits(&plain) {
+            return plain;
+        }
+
+        let images = fit_images(&plain.document, css_width);
+        let boxes = boxes_wider_than(&plain.document, css_width);
+        if images.is_empty() && boxes.is_empty() {
+            return plain;
+        }
+        let shrunk = lay_out(&[&tables, &images, &shrink(&plain.document, &boxes)]);
+        if fits(&shrunk) {
+            return shrunk;
+        }
+        let zoom = zoom_out(&plain.document, &boxes, plain.content_width - css_width);
+        if !zoom.is_empty() {
+            let zoomed = lay_out(&[&tables, &images, &zoom]);
+            if zoomed.content_width < shrunk.content_width {
+                return zoomed;
+            }
+        }
+        shrunk
+    }
+}
+
 /// A mail laid out, ready to be rendered a tile at a time.
 pub struct Mail {
     document: HtmlDocument,
@@ -189,55 +387,35 @@ pub struct Mail {
 }
 
 impl Mail {
-    /// [html] laid out [css_width] css px wide in a viewport [viewport_height] css px tall, to be
-    /// rendered at [scale] device px per css px.
+    /// [html] laid out for a screen [css_width] css px wide and [viewport_height] css px tall, to be
+    /// rendered [css_width] × [scale] device px wide.
+    ///
+    /// As wide as the screen where the mail can be, so its text is as large as it asks for. A mail
+    /// that does not fit is zoomed out, and one that needs [DESIGN_WIDTH] or more gets that width
+    /// from the start: it is made for it, and squeezing it only breaks it.
     pub fn open(html: &str, css_width: u32, viewport_height: u32, scale: f32) -> Mail {
         let width = (css_width as f32 * scale).round() as u32;
-        let new_document = || {
-            HtmlDocument::from_html(
-                &format!("{FIXES}{html}"),
-                DocumentConfig {
-                    base_url: Some(BASE_URL.into()),
-                    net_provider: Some(Arc::new(DataUrlsOnly) as _),
-                    viewport: Some(Viewport::new(
-                        width,
-                        (viewport_height as f32 * scale).round() as u32,
-                        scale,
-                        ColorScheme::Light,
-                    )),
-                    ..Default::default()
-                },
-            )
-        };
+        let aspect = viewport_height as f32 / css_width as f32;
 
-        let mut document = new_document();
-        let (mut content_width, mut content_height) = settle(&mut document);
-        // Made anew from the same html, so its nodes have the same ids, and given the styles
-        // before it is laid out, see lay_out_as_blocks.
-        let tables = tables_without_cells(&document);
-        if !tables.is_empty() {
-            document = new_document();
-            lay_out_as_blocks(&mut document, &tables);
-            (content_width, content_height) = settle(&mut document);
+        let mut css_width = css_width as f32;
+        let html = format!("{FIXES}{html}");
+        let mut laid_out = LaidOut::new(&html, width, css_width, aspect, css_width < DESIGN_WIDTH);
+        if css_width < DESIGN_WIDTH && laid_out.content_width >= DESIGN_WIDTH {
+            css_width = DESIGN_WIDTH;
+            laid_out = LaidOut::new(&html, width, css_width, aspect, false);
         }
+        let LaidOut { mut document, content_width, mut content_height } = laid_out;
 
         // Wider than it was laid out for -- a table of a fixed width, a picture -- it is laid out
         // again as wide as it is and zoomed out into the same px, the way a browser shows a page
         // that does not fit: rather than cut off on the right.
-        let mut scale = scale;
-        if content_width > css_width as f32 + 0.5 {
-            let wider = content_width.ceil();
-            scale = width as f32 / wider;
-            let viewport_height = viewport_height as f32 * wider / css_width as f32;
-            document.as_mut().set_viewport(Viewport::new(
-                width,
-                (viewport_height * scale).round() as u32,
-                scale,
-                ColorScheme::Light,
-            ));
+        if content_width > css_width + 0.5 {
+            css_width = content_width.ceil();
+            document.as_mut().set_viewport(viewport(width, css_width, aspect));
             content_height = settle(&mut document).1;
         }
 
+        let scale = width as f32 / css_width;
         let height = (content_height * scale).ceil().max(1.0) as u32;
         Mail { document, scale, width, height }
     }
@@ -282,5 +460,49 @@ impl Mail {
             node = current.parent.and_then(|parent| document.get_node(parent));
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How wide [html] is laid out on a phone, in css px.
+    fn width_on_phone(html: &str) -> f32 {
+        let mail = Mail::open(html, 400, 640, 2.0);
+        mail.width as f32 / mail.scale
+    }
+
+    #[test]
+    fn plain_text_is_as_wide_as_the_screen() {
+        assert_eq!(width_on_phone("<body style='font-size: 12px'><p>Hello there</p>"), 400.0);
+    }
+
+    #[test]
+    fn a_long_word_breaks_rather_than_zooming_the_mail_out() {
+        let word = "0123456789".repeat(100);
+        assert_eq!(width_on_phone(&format!("<div>{word}</div>")), 400.0);
+        assert_eq!(width_on_phone(&format!("<table><tr><td>Link</td><td>{word}</td></tr></table>")), 400.0);
+        assert_eq!(width_on_phone(&format!("<pre>{}</pre>", "a line ".repeat(100))), 400.0);
+    }
+
+    #[test]
+    fn a_fixed_width_gives_way_where_its_content_does() {
+        let fixed = "<table width='100%'><tr><td><table width='600'><tr><td>Text</td></tr></table></td></tr></table>";
+        assert_eq!(width_on_phone(fixed), 400.0);
+        assert_eq!(width_on_phone("<div style='width: 600px'>Text</div>"), 400.0);
+    }
+
+    #[test]
+    fn a_reply_is_not_zoomed_out_for_what_it_quotes() {
+        let quoted = "<table width='600'><tr><td><div style='width: 580px'>Newsletter</div></td></tr></table>";
+        let held_open = quoted.replace("<div", "<img width='580' height='10'><div");
+        assert!(width_on_phone(&format!("<p>{}</p>{held_open}", "My answer. ".repeat(20))) < 410.0);
+    }
+
+    #[test]
+    fn a_layout_that_needs_its_width_keeps_it() {
+        let column = "<td><div style='width: 350px; height: 10px'></div></td>";
+        assert!(width_on_phone(&format!("<table><tr>{column}{column}</tr></table>")) >= DESIGN_WIDTH);
     }
 }
